@@ -1,0 +1,401 @@
+{
+  "format": "pcie-card-map/1",
+  "name": "card_io",
+  "version": 1,
+  "description": "User block with 8 LEDs, 3 buttons, an interrupt and counters at BAR0 0x100..0x13F. Shared by ulx5-PCIe-1x and ULX5M-M2 v002 (same pins: LED0..7 = IO_EB_A7,B6,A6,B5,A5,B4,A4,B3; BTN1..3 = IO_EB_B7,B8,A8). Compatible with guest/blink.py: writing 1/0 to 0x100 turns LED0 on/off; level led_blink: 0x104 = (31250000/hz & ~0xFF) | 1.",
+  "bar": 0,
+  "base": "0x100",
+  "size": "0x40",
+  "clock_hz": 31250000,
+  "groups": {
+    "led": {
+      "direction": "out",
+      "count": 8,
+      "description": "LED[i] = bit i, 1 = lit (active high, D9..D16 through a resistor to GND)"
+    },
+    "btn": {
+      "direction": "in",
+      "count": 3,
+      "description": "BTN1..3, 1 = pressed (after debouncing in RTL)"
+    }
+  },
+  "levels": {
+    "led_only": {
+      "description": "openCologne-PCIE 3b57e37 with the LED patch, level A: firmware PIO RAM; only bit 0 of 0x100 has an effect (physical LED1/fw_pass, LED0 = link_up), everything else is plain RAM",
+      "other": "ram",
+      "active": {
+        "LED": {
+          "mask": "0x1",
+          "led_shift": 1
+        }
+      },
+      "led_fixed": {
+        "0": "link_up"
+      },
+      "interrupts": false
+    },
+    "led_blink": {
+      "description": "level A plus an RTL blink counter at 0x104",
+      "other": "ram",
+      "active": {
+        "LED": {
+          "mask": "0x1",
+          "led_shift": 1
+        },
+        "BLINK": {
+          "mask": "0xFFFFFF01",
+          "led_shift": 1
+        }
+      },
+      "led_fixed": {
+        "0": "link_up"
+      },
+      "interrupts": false
+    },
+    "target": {
+      "description": "target RTL block card_io v1 (not yet implemented in any bitstream; generated from this file)",
+      "other": "ram",
+      "active": "all",
+      "led_fixed": {},
+      "interrupts": true
+    }
+  },
+  "registers": [
+    {
+      "offset": "0x00",
+      "name": "LED",
+      "access": "RW",
+      "reset": 0,
+      "behavior": {
+        "kind": "output",
+        "group": "led"
+      },
+      "fields": [
+        {
+          "bits": "7:0",
+          "name": "led",
+          "description": "bit i -> LED i"
+        },
+        {
+          "bits": "31:8",
+          "name": "rsvd",
+          "description": "reserved, reads as 0"
+        }
+      ],
+      "rtl": {
+        "led_only": "bit 0 only (LED1)",
+        "led_blink": "bit 0 only (LED1)",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x04",
+      "name": "BLINK",
+      "access": "RW",
+      "reset": 0,
+      "behavior": {
+        "kind": "blink",
+        "group": "led",
+        "mask_bits": "7:0",
+        "period_bits": "31:8",
+        "period_unit": 256
+      },
+      "fields": [
+        {
+          "bits": "7:0",
+          "name": "mask",
+          "description": "1 = LED i ignores the LED register: lit with period 0, blinking otherwise"
+        },
+        {
+          "bits": "31:8",
+          "name": "period",
+          "description": "period in units of 256 cycles of 31.25 MHz, i.e. period_cycles = BLINK & 0xFFFFFF00 (up to 137 s); 0 = no blinking; 1 Hz: (31250000 & ~0xFF) | mask"
+        }
+      ],
+      "rtl": {
+        "led_only": "no (RAM)",
+        "led_blink": "bit 0 only",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x08",
+      "name": "BTN_STATE",
+      "access": "RO",
+      "reset": 0,
+      "behavior": {
+        "kind": "input",
+        "group": "btn"
+      },
+      "fields": [
+        {
+          "bits": "2:0",
+          "name": "btn",
+          "description": "current state of BTN1..3, 1 = pressed"
+        }
+      ],
+      "rtl": {
+        "led_only": "no (RAM)",
+        "led_blink": "no (RAM)",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x0C",
+      "name": "BTN_EVENT",
+      "access": "W1C",
+      "reset": 0,
+      "behavior": {
+        "kind": "event",
+        "group": "btn",
+        "press_bit": 0,
+        "release_bit": 8
+      },
+      "fields": [
+        {
+          "bits": "2:0",
+          "name": "press",
+          "description": "latched press of BTN1..3; write 1 to clear"
+        },
+        {
+          "bits": "10:8",
+          "name": "release",
+          "description": "latched release of BTN1..3; write 1 to clear"
+        }
+      ],
+      "rtl": {
+        "led_only": "no (RAM)",
+        "led_blink": "no (RAM)",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x10",
+      "name": "IRQ_MASK",
+      "access": "RW",
+      "reset": 0,
+      "behavior": {
+        "kind": "mask",
+        "for": "BTN_EVENT"
+      },
+      "fields": [
+        {
+          "bits": "2:0",
+          "name": "press",
+          "description": "1 = a press raises an interrupt"
+        },
+        {
+          "bits": "10:8",
+          "name": "release",
+          "description": "1 = a release raises an interrupt"
+        }
+      ],
+      "rtl": {
+        "led_only": "no (RAM)",
+        "led_blink": "no (RAM)",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x14",
+      "name": "IRQ_STATUS",
+      "access": "RO",
+      "reset": 0,
+      "behavior": {
+        "kind": "irq",
+        "event": "BTN_EVENT",
+        "mask": "IRQ_MASK"
+      },
+      "fields": [
+        {
+          "bits": "10:0",
+          "name": "pending",
+          "description": "BTN_EVENT & IRQ_MASK; INTx level = (IRQ_STATUS != 0); one MSI per newly set bit"
+        }
+      ],
+      "rtl": {
+        "led_only": "no (the core has no INTx/MSI)",
+        "led_blink": "no",
+        "target": "yes (needs CFGINTERRUPT* + MSI capability in the core)"
+      }
+    },
+    {
+      "offset": "0x18",
+      "name": "CNT_WRITE",
+      "access": "RO",
+      "reset": 0,
+      "behavior": {
+        "kind": "counter",
+        "counts": "write"
+      },
+      "fields": [
+        {
+          "bits": "31:0",
+          "name": "n",
+          "description": "number of MWr into the block (wraps)"
+        }
+      ],
+      "rtl": {
+        "led_only": "no",
+        "led_blink": "no",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x1C",
+      "name": "CNT_READ",
+      "access": "RO",
+      "reset": 0,
+      "behavior": {
+        "kind": "counter",
+        "counts": "read"
+      },
+      "fields": [
+        {
+          "bits": "31:0",
+          "name": "n",
+          "description": "number of MRd from the block before this read"
+        }
+      ],
+      "rtl": {
+        "led_only": "no",
+        "led_blink": "no",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x20",
+      "name": "CNT_IRQ",
+      "access": "RO",
+      "reset": 0,
+      "behavior": {
+        "kind": "counter",
+        "counts": "irq"
+      },
+      "fields": [
+        {
+          "bits": "31:0",
+          "name": "n",
+          "description": "number of MSI messages + INTx Assert messages sent"
+        }
+      ],
+      "rtl": {
+        "led_only": "no",
+        "led_blink": "no",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x24",
+      "name": "CNT_PRESS",
+      "access": "RO",
+      "reset": 0,
+      "behavior": {
+        "kind": "counter",
+        "counts": "press"
+      },
+      "fields": [
+        {
+          "bits": "31:0",
+          "name": "n",
+          "description": "total number of presses of all buttons"
+        }
+      ],
+      "rtl": {
+        "led_only": "no",
+        "led_blink": "no",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x28",
+      "name": "CLOCK",
+      "access": "RO",
+      "reset": 0,
+      "behavior": {
+        "kind": "clock"
+      },
+      "fields": [
+        {
+          "bits": "31:0",
+          "name": "n",
+          "description": "free-running 31.25 MHz cycle counter"
+        }
+      ],
+      "rtl": {
+        "led_only": "no",
+        "led_blink": "no",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x2C",
+      "name": "CNT_CLEAR",
+      "access": "WO",
+      "reset": 0,
+      "behavior": {
+        "kind": "clear_counters"
+      },
+      "fields": [
+        {
+          "bits": "0",
+          "name": "clear",
+          "description": "writing 1 clears CNT_WRITE, CNT_READ, CNT_IRQ, CNT_PRESS; reads as 0"
+        }
+      ],
+      "rtl": {
+        "led_only": "no",
+        "led_blink": "no",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x30",
+      "name": "SCRATCH",
+      "access": "RW",
+      "reset": 0,
+      "behavior": {
+        "kind": "ram"
+      },
+      "fields": [
+        {
+          "bits": "31:0",
+          "name": "data",
+          "description": "free register for write/read tests"
+        }
+      ],
+      "rtl": {
+        "led_only": "yes (RAM)",
+        "led_blink": "yes (RAM)",
+        "target": "yes"
+      }
+    },
+    {
+      "offset": "0x3C",
+      "name": "IO_ID",
+      "access": "RO",
+      "reset": "0x494F0001",
+      "behavior": {
+        "kind": "const"
+      },
+      "fields": [
+        {
+          "bits": "31:16",
+          "name": "tag",
+          "description": "0x494F = 'IO'"
+        },
+        {
+          "bits": "15:0",
+          "name": "version",
+          "description": "0x0001 = card_io v1"
+        }
+      ],
+      "rtl": {
+        "led_only": "no (RAM, reads 0)",
+        "led_blink": "no",
+        "target": "yes"
+      }
+    }
+  ],
+  "note_offset": "register offset is relative to 'base'; absolute address in the BAR = base + offset"
+}

@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: BSD-3-Clause -->
+<!-- PCIe card emulator GUI. Served by card.py; no build step.
+     WebSocket /ws: card -> {profile, state, led, irq, log, btn, restart, error}; GUI -> {t:"btn",i,v}, {t:"profile",profile}. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PCIe card emulator</title>
+<link rel="stylesheet" href="/style.css">
+<header>
+  <h1 id="name">PCIe card emulator</h1>
+  <nav id="profiles" aria-label="profile"></nav>
+  <div class="meta">
+    <span>ID <b id="pid">—</b></span>
+    <span>level <b id="level">—</b></span>
+    <span><i class="dot" id="guest"></i>guest</span>
+    <span>IRQ <b id="mode">—</b></span>
+  </div>
+</header>
+<main>
+  <div class="board" id="board"></div>
+  <div class="strip">
+    <span>LED <b id="hex">0x00</b></span>
+    <span class="bits" id="bits"></span>
+    <span>buttons <b id="btn">released</b></span>
+    <span id="irq">interrupt —</span>
+    <span>writes <b id="c_write">0</b> · reads <b id="c_read">0</b> · interrupts <b id="c_irq">0</b> · presses <b id="c_press">0</b></span>
+  </div>
+  <div class="notice" id="notice">hold a button with the mouse (pressed while held)</div>
+  <div class="log" id="log" aria-label="live log"></div>
+</main>
+<script src="/app.js"></script>
+</html>

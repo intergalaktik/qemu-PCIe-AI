@@ -1,0 +1,6 @@
+.deps/
+logs/
+vfu/card_vfu
+__pycache__/
+*.pyc
+/out/

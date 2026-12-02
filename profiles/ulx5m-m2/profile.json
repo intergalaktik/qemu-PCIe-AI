@@ -1,0 +1,309 @@
+{
+  "format": "pcie-card-profile/1",
+  "id": "m2",
+  "name": "ULX5M-M2 v002",
+  "description": "GateMate M.2 (M-key) module running the openCologne-PCIE core, host: Raspberry Pi CM5; same LED/button pins as ulx5-PCIe-1x",
+  "hw_source": "ULX5M-M2 v002: BTN1..3 -> IO_EB_B7/B8/A8, LED0..7 -> IO_EB_A7,B6,A6,B5,A5,B4,A4,B3",
+  "pcie": {
+    "vendor_id": "0xCC00",
+    "device_id": "0xCC00",
+    "revision": "0x00",
+    "class_code": "0xFF0000",
+    "subsys_vendor_id": "0x0000",
+    "subsys_id": "0xCABA",
+    "id_source": "openCologne-PCIE 3b57e37 (BOARD=m2); with the pci_eerie core the IDs are 1397:4D32 (see variants)",
+    "link": {
+      "speed_gts": 2.5,
+      "width": 1
+    },
+    "bar": [
+      {
+        "index": 0,
+        "size": "0x1000",
+        "type": "mem32",
+        "prefetch": false
+      }
+    ],
+    "interrupts": {
+      "intx": "A",
+      "msi_vectors": 1,
+      "msix": false
+    }
+  },
+  "bar0_rest": "ram",
+  "maps": [
+    {
+      "file": "../../maps/card_io_v1.json"
+    }
+  ],
+  "default_level": "target",
+  "image": {
+    "file": "board.png",
+    "width": 1400,
+    "height": 582,
+    "source": "ULX5M-M2 v002: KiCad 10 -> Blender Cycles top view, orthographic camera, M.2 connector on the left",
+    "calibration": "LED and button positions are computed from the KiCad footprints (F.Fab) through the render camera, 21.57 px/mm (tools/board_from_kicad.py)",
+    "px_per_mm": 21.567,
+    "anchor": "x,y = centre; LED r = half of the longer body side; button w,h = F.Fab outline",
+    "states": "overlay/: led<i>_on|off, btn<i>_pressed|released; sprite.x,y = top-left corner on board.png; RGBA composited 'over' the base image"
+  },
+  "pins": {
+    "led": [
+      {
+        "i": 0,
+        "label": "D0",
+        "ref": "D9",
+        "fpga": "IO_EB_A7",
+        "x": 1017,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.512,
+          88.42
+        ],
+        "sprite": {
+          "x": 962,
+          "y": 370,
+          "w": 111,
+          "h": 111,
+          "on": "overlay/led0_on.png",
+          "off": "overlay/led0_off.png"
+        }
+      },
+      {
+        "i": 1,
+        "label": "D1",
+        "ref": "D10",
+        "fpga": "IO_EB_B6",
+        "x": 983,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.52,
+          90.02
+        ],
+        "sprite": {
+          "x": 927,
+          "y": 370,
+          "w": 112,
+          "h": 112,
+          "on": "overlay/led1_on.png",
+          "off": "overlay/led1_off.png"
+        }
+      },
+      {
+        "i": 2,
+        "label": "D2",
+        "ref": "D11",
+        "fpga": "IO_EB_A6",
+        "x": 949,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.52,
+          91.61
+        ],
+        "sprite": {
+          "x": 893,
+          "y": 370,
+          "w": 111,
+          "h": 112,
+          "on": "overlay/led2_on.png",
+          "off": "overlay/led2_off.png"
+        }
+      },
+      {
+        "i": 3,
+        "label": "D3",
+        "ref": "D12",
+        "fpga": "IO_EB_B5",
+        "x": 914,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.52,
+          93.21
+        ],
+        "sprite": {
+          "x": 858,
+          "y": 370,
+          "w": 112,
+          "h": 112,
+          "on": "overlay/led3_on.png",
+          "off": "overlay/led3_off.png"
+        }
+      },
+      {
+        "i": 4,
+        "label": "D4",
+        "ref": "D13",
+        "fpga": "IO_EB_A5",
+        "x": 880,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.52,
+          94.81
+        ],
+        "sprite": {
+          "x": 824,
+          "y": 370,
+          "w": 111,
+          "h": 112,
+          "on": "overlay/led4_on.png",
+          "off": "overlay/led4_off.png"
+        }
+      },
+      {
+        "i": 5,
+        "label": "D5",
+        "ref": "D14",
+        "fpga": "IO_EB_B4",
+        "x": 845,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.52,
+          96.41
+        ],
+        "sprite": {
+          "x": 789,
+          "y": 370,
+          "w": 112,
+          "h": 112,
+          "on": "overlay/led5_on.png",
+          "off": "overlay/led5_off.png"
+        }
+      },
+      {
+        "i": 6,
+        "label": "D6",
+        "ref": "D15",
+        "fpga": "IO_EB_A4",
+        "x": 811,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.52,
+          98.01
+        ],
+        "sprite": {
+          "x": 755,
+          "y": 370,
+          "w": 111,
+          "h": 112,
+          "on": "overlay/led6_on.png",
+          "off": "overlay/led6_off.png"
+        }
+      },
+      {
+        "i": 7,
+        "label": "D7",
+        "ref": "D16",
+        "fpga": "IO_EB_B3",
+        "x": 776,
+        "y": 426,
+        "color": "#ff2a2a",
+        "r": 17,
+        "mm": [
+          65.52,
+          99.61
+        ],
+        "sprite": {
+          "x": 720,
+          "y": 370,
+          "w": 112,
+          "h": 112,
+          "on": "overlay/led7_on.png",
+          "off": "overlay/led7_off.png"
+        }
+      }
+    ],
+    "btn": [
+      {
+        "i": 0,
+        "label": "BTN1",
+        "ref": "BTN1",
+        "fpga": "IO_EB_B7",
+        "x": 1090,
+        "y": 82,
+        "w": 119,
+        "h": 79,
+        "mm": [
+          49.555,
+          85.075
+        ],
+        "sprite": {
+          "x": 1030,
+          "y": 42,
+          "w": 119,
+          "h": 79,
+          "pressed": "overlay/btn0_pressed.png",
+          "released": "overlay/btn0_released.png"
+        }
+      },
+      {
+        "i": 1,
+        "label": "BTN2",
+        "ref": "BTN2",
+        "fpga": "IO_EB_B8",
+        "x": 1090,
+        "y": 165,
+        "w": 119,
+        "h": 78,
+        "mm": [
+          53.42,
+          85.075
+        ],
+        "sprite": {
+          "x": 1030,
+          "y": 126,
+          "w": 119,
+          "h": 78,
+          "pressed": "overlay/btn1_pressed.png",
+          "released": "overlay/btn1_released.png"
+        }
+      },
+      {
+        "i": 2,
+        "label": "BTN3",
+        "ref": "BTN3",
+        "fpga": "IO_EB_A8",
+        "x": 1090,
+        "y": 248,
+        "w": 119,
+        "h": 79,
+        "mm": [
+          57.285,
+          85.075
+        ],
+        "sprite": {
+          "x": 1030,
+          "y": 209,
+          "w": 119,
+          "h": 79,
+          "pressed": "overlay/btn2_pressed.png",
+          "released": "overlay/btn2_released.png"
+        }
+      }
+    ]
+  },
+  "variants": {
+    "eerie": {
+      "pcie": {
+        "vendor_id": "0x1397",
+        "device_id": "0x4D32",
+        "revision": "0x01",
+        "subsys_vendor_id": "0x1397",
+        "subsys_id": "0x0001"
+      }
+    }
+  }
+}

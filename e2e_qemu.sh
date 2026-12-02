@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: BSD-3-Clause
+# e2e_qemu.sh — the whole chain on a real QEMU guest:
+#   guest: lspci sees the card -> blink.py + LED chaser over all 8 LEDs -> GUI/log see the LEDs -> click
+#   (WebSocket, like the GUI) -> the guest gets INTx (uio_pci_generic) -> second click -> the guest sees the
+#   event through the status register.
+#   ./e2e_qemu.sh OUT_DIR [--profile pcie|m2] [--variant eerie]      (3–10 min under TCG)
+# Exit code 0 = every check PASS. Markers are matched only at the start of a console line, so the text of a
+# failing command echoed by the shell can never count as a pass.
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+OUT=${1:?usage: e2e_qemu.sh OUT_DIR [emu.sh options]}; shift
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+PORT=${EMU_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')}
+K=$OUT/console.txt
+mkdir -p "$OUT/run" && chmod 700 "$OUT/run"
+EMU_RUN=$OUT/run EMU_LOG=$OUT/log EMU_TIMEOUT=${EMU_TIMEOUT:-600} \
+    "$HERE/emu.sh" --demo --gui 127.0.0.1:"$PORT" "$@" </dev/null >"$K" 2>&1 &
+EPID=$!
+has() { tr -d '\r' <"$K" | grep -aqE "^$1"; }
+wait_for() {  # wait_for REGEX SECONDS
+    local end=$((SECONDS + $2))
+    while [ $SECONDS -lt $end ]; do
+        has "$1" && return 0
+        kill -0 $EPID 2>/dev/null || return 1
+        sleep 2
+    done
+    return 1
+}
+RES=$OUT/e2e_result.txt
+: >"$RES"
+ok() { echo "PASS $*" | tee -a "$RES"; }
+bad() { echo "FAIL $*" | tee -a "$RES"; }
+T0=$SECONDS
+if wait_for "EMU: LSPCI_END" 1500; then ok "guest booted and lspci finished ($((SECONDS - T0)) s)"; else bad "guest did not reach lspci"; fi
+wait_for "EMU: LED_CHASER_OK" 300 && ok "LED chaser over all 8 LEDs in the guest" || bad "LED chaser"
+has "EMU: BLINK_OK" && ok "blink.py in the guest" || bad "blink.py"
+if wait_for "card [0-9a-f:.]+: waiting for a button \(INTx" 180; then
+    sleep 1
+    python3 "$HERE/gui_click.py" --port "$PORT" --btn 2 --hold 0.4 | tee -a "$RES"
+fi
+wait_for "EMU: BUTTON_IRQ_OK" 120 && ok "click BTN2 -> INTx in the guest" || bad "the INTx event did not arrive"
+if wait_for "card [0-9a-f:.]+: waiting for a button \(poll" 120; then
+    sleep 1
+    python3 "$HERE/gui_click.py" --port "$PORT" --btn 3 --hold 0.4 | tee -a "$RES"
+fi
+wait_for "EMU: BUTTON_POLL_OK" 120 && ok "click BTN3 -> status register in the guest" || bad "poll event"
+python3 "$HERE/gui_click.py" --port "$PORT" --state >"$OUT/state_end.json" 2>/dev/null || true
+wait_for "EMU: DEMO_END" 60 || true
+for _ in $(seq 60); do kill -0 $EPID 2>/dev/null || break; sleep 2; done
+kill $EPID 2>/dev/null; wait $EPID 2>/dev/null
+LOG=$(ls -t "$OUT"/log/*.jsonl 2>/dev/null | head -1)
+python3 - "${LOG:-/dev/null}" "$K" >>"$RES" <<'EOF'
+import json, re, sys
+z = [json.loads(r) for r in open(sys.argv[1], encoding="utf-8")]
+k = open(sys.argv[2], encoding="utf-8", errors="replace").read().replace("\r", "")
+led = [int(x["v"], 16) for x in z if x.get("src") == "guest" and x.get("op") == "wr" and x.get("reg") == "LED"]
+intx = [x for x in z if x.get("op") == "intx"]
+btn = [x for x in z if x.get("op") == "btn"]
+lspci = re.findall(r"^[0-9a-f]{2}:[0-9a-f]{2}\.[0-7] Unassigned class \[ff00\]: .*\[(?:cc00:cc00|1397:4d32)\].*$", k, re.M)
+print(f"INFO log {sys.argv[1]}: {len(z)} records; guest LED writes {len(led)}; values {sorted(set(led))[:12]}")
+print(f"INFO INTx records {len(intx)} (asserted {sum(1 for x in intx if x['v'] == 1)}), clicks {len(btn)}")
+print("INFO lspci: " + (lspci[0].strip() if lspci else "—"))
+print(("PASS" if len(led) >= 10 and 0xFF in led else "FAIL") + " log: blink (>= 10 LED writes) and the 0xFF pattern")
+print(("PASS" if any(x["v"] == 1 for x in intx) else "FAIL") + " log: INTx asserted on click")
+print(("PASS" if lspci else "FAIL") + " lspci output in the guest shows the card")
+ev = re.findall(r"^EVENT BTN\d \S+ +\([^)]*\)", k, re.M)
+for m in ev:
+    print("INFO guest: " + m)
+print(("PASS" if any("BTN2" in m and "INTx" in m for m in ev) else "FAIL") + " guest: BTN2 event arrived by interrupt (INTx)")
+print(("PASS" if any("BTN3" in m and "status register" in m for m in ev) else "FAIL") + " guest: BTN3 event through the status register")
+EOF
+FAIL=0
+grep -q '^FAIL' "$RES" && FAIL=1
+[ "$(grep -c '^PASS' "$RES")" -ge 10 ] || FAIL=1
+echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES"
+exit $FAIL

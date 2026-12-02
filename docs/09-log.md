@@ -6,6 +6,10 @@ bottom of the GUI. A browser that connects later first receives the last 200 rec
 
 ![the live log in the GUI](images/gui_pcie_log.png)
 
+The same log panel with the M.2 module:
+
+![the live log in the GUI, M.2 module](images/gui_m2_log.png)
+
 ![the JSONL log file](images/term_host_log_jsonl.png)
 
 | Field | Meaning |

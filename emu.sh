@@ -5,7 +5,7 @@
 #   ./emu.sh [--profile pcie|m2] [--variant eerie] [--level target|led_only|led_blink]
 #            [--image GUEST.qcow2] [--arch x86_64|aarch64] [--gui 127.0.0.1:8765] [--demo] [--no-qemu]
 #
-# The guest is the Debian 13 cloud image; cloud-init (NoCloud over HTTP, no root and no ISO needed)
+# The guest is the Debian 13 cloud image; cloud-init (NoCloud seed disk made by QEMU, no root, no ISO tools)
 # sets a root password, installs pciutils and copies the examples from guest/ to /opt/emu.
 # --demo: the guest runs guest_demo.sh by itself (lspci, blink.py, waits for button clicks) and powers off.
 # Clicking "PCIe card / M.2 module" in the GUI restarts the card and QEMU with the other profile.
@@ -26,7 +26,7 @@ while [ $# -gt 0 ]; do
     --gui) GUI=$2; shift ;;
     --demo) DEMO=1 ;;
     --no-qemu) NO_QEMU=1 ;;
-    -h|--help) sed -n '3,17p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,15p' "$0"; exit 0 ;;
     *) echo "emu.sh: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
@@ -71,21 +71,16 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
-# ---- cloud-init seed (NoCloud over HTTP on 127.0.0.1; the guest sees the host as 10.0.2.2)
+# ---- cloud-init seed: a read-only FAT disk labelled "cidata" (NoCloud), made by QEMU's vvfat driver from a
+#      directory inside the private run directory — no network service, nothing other local users can reach
 SEED=$RUN/seed
 mkdir -p "$SEED"
 chmod 700 "$SEED"
-GUEST_FILES=(bar.py blink.py led_chaser.py button_event.py guest_demo.sh)
-for f in "${GUEST_FILES[@]}"; do cp "$HERE/guest/$f" "$SEED/"; done
 PASSWORD=${EMU_GUEST_PASSWORD:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(9))')}
-SEED_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')
-python3 -m http.server "$SEED_PORT" --bind 127.0.0.1 --directory "$SEED" >"$RUN/seed.log" 2>&1 &
-PIDS+=($!)
 {
     echo "instance-id: emu-$(date +%s)"
     echo "local-hostname: emu-guest"
 } >"$SEED/meta-data"
-FILES_PY=$(printf "'%s'," "${GUEST_FILES[@]}")
 {
     cat <<EOF
 #cloud-config
@@ -99,10 +94,13 @@ packages: [pciutils]
 write_files:
   - path: /etc/profile.d/emu.sh
     content: 'echo "PCIe card emulator examples: /opt/emu (blink.py, led_chaser.py, button_event.py, guest_demo.sh)"'
+EOF
+    for f in bar.py blink.py led_chaser.py button_event.py guest_demo.sh; do
+        printf '  - path: /opt/emu/%s\n    permissions: "0755"\n    encoding: b64\n    content: %s\n' \
+            "$f" "$(base64 -w0 "$HERE/guest/$f")"
+    done
+    cat <<EOF
 runcmd:
-  - mkdir -p /opt/emu
-  - [python3, -c, "import urllib.request as u; [open('/opt/emu/'+f,'wb').write(u.urlopen('http://10.0.2.2:$SEED_PORT/'+f).read()) for f in ($FILES_PY)]"]
-  - chmod +x /opt/emu/*
   - [sh, -c, "echo 'EMU: READY' > /dev/console"]
 EOF
     if [ "$DEMO" = 1 ]; then
@@ -111,6 +109,7 @@ EOF
 EOF
     fi
 } >"$SEED/user-data"
+chmod 600 "$SEED/user-data"
 if [ "$NO_QEMU" = 0 ]; then
     echo "emu.sh: guest login root / $PASSWORD (serial console in this terminal; Ctrl-a x quits QEMU)" >&2
 fi
@@ -151,7 +150,7 @@ while :; do
             -device pcie-root-port,id=rp0,chassis=1 \
             -device "{\"driver\":\"vfio-user-pci\",\"bus\":\"rp0\",\"socket\":{\"path\":\"$RUN/card.sock\",\"type\":\"unix\"}}" \
             -drive file="$IMAGE",if=virtio,snapshot=on \
-            -smbios "type=1,serial=ds=nocloud;s=http://10.0.2.2:$SEED_PORT/" \
+            -drive driver=vvfat,dir="$SEED",label=cidata,read-only=on,if=virtio \
             -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
             -pidfile "$RUN/qemu.pid" -nographic -serial mon:stdio <&0 &
         QPID=$!

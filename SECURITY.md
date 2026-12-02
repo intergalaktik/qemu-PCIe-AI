@@ -16,7 +16,6 @@ Please use GitHub's **private vulnerability reporting** on this repository
 | `card.py` | you | register model, GUI server, JSONL log |
 | `vfu/card_vfu` | you | vfio-user server (libvfio-user), started by `card.py` |
 | `qemu-system-*` | you | the guest VM; the guest disk uses `snapshot=on`, so nothing the guest writes is kept |
-| `python3 -m http.server` | you | serves the cloud-init seed to the guest during the run |
 
 Root is only used **inside the guest** (the examples in `/opt/emu` map BAR0 through sysfs).
 
@@ -51,13 +50,13 @@ Both sockets live in a **private run directory** created with `mktemp -d` (mode 
 `$XDG_RUNTIME_DIR` (or `/tmp`). `card.py` refuses a `--run` directory that is not owned by you or that
 other users can access, and creates its socket with umask `077`. Other local users cannot connect.
 
-### 3. cloud-init seed server
+### 3. cloud-init seed
 
-While the emulator runs, `python3 -m http.server` serves the guest examples and the cloud-init
-`user-data` on `127.0.0.1:<random port>`; the guest reaches it through QEMU user networking as
-`10.0.2.2`. `user-data` contains the guest root password. Other local users on the same machine could
-read it while the emulator runs. The password is **random for every run** (override with
-`EMU_GUEST_PASSWORD`) and only gives access to the throw-away guest; SSH password login is disabled (`ssh_pwauth: false`)
+The guest is configured by cloud-init from a **read-only FAT disk** labelled `cidata` that QEMU builds
+(`vvfat` driver) from `seed/` inside the private run directory. There is **no network service** for it,
+so nothing on the host or the network can read or replace the seed. `user-data` holds the guest root
+password (mode `0600`). The password is **random for every run** (override with `EMU_GUEST_PASSWORD`)
+and only gives access to the throw-away guest; SSH password login is disabled (`ssh_pwauth: false`)
 and no port is forwarded from the host to the guest.
 
 ### 4. The guest
@@ -68,8 +67,8 @@ The guest is untrusted. Everything it can do to the host goes through the emulat
   most 8 bytes; the model only keeps a value per 32-bit word of the 4 KiB BAR (bounded memory).
 - The device does **no DMA** (the DMA callbacks are empty), so the guest cannot make the emulator read
   or write guest memory on its behalf.
-- QEMU user-mode networking gives the guest outbound access (needed by cloud-init for `apt` and the
-  seed). If you do not want that, run with your own `--image` that is already provisioned and remove
+- QEMU user-mode networking gives the guest outbound access (needed by cloud-init for `apt install
+  pciutils`). If you do not want that, run with your own `--image` that is already provisioned and remove
   `-netdev` from `emu.sh`.
 
 Vulnerabilities in QEMU itself are out of scope here; keep QEMU updated (`./deps.sh` always takes the

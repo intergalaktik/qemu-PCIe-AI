@@ -30,13 +30,17 @@ class Client:
     def __init__(self, path, vid_did):
         import socket
         self.s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self.s.connect(path)
         self.seq = 0
         self.irq = []                    # IRQ frames received while waiting for a read response
-        self.s.sendall(frame(HELLO, VERSION, vid_did))
-        k = self._recv()
-        if k["type"] != HELLO or k["data"] != vid_did:
-            raise RuntimeError(f"CMP hello does not match: {k}")
+        try:
+            self.s.connect(path)
+            self.s.sendall(frame(HELLO, VERSION, vid_did))
+            k = self._recv()
+            if k["type"] != HELLO or k["data"] != vid_did:
+                raise RuntimeError(f"CMP hello does not match: {k}")
+        except BaseException:
+            self.s.close()
+            raise
 
     def _recv(self):
         b = b""

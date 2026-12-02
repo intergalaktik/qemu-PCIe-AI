@@ -24,6 +24,9 @@ On the first boot cloud-init inside the guest installs `pciutils` and copies the
 
 `lspci` shows the emulated card as a real PCIe endpoint behind a PCIe root port: vendor/device ID, class,
 BAR0 (4 KiB), the INTx pin and the PM, MSI and PCI Express capabilities, all taken from the board profile.
+With `--profile m2` the guest sees the M.2 module the same way:
+
+![lspci in the guest, M.2 module](images/term_m2_lspci.png)
 
 ## Options
 

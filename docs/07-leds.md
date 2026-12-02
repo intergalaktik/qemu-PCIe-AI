@@ -23,9 +23,15 @@ and at the end (`0xA5` = LEDs 7, 5, 2 and 0):
 
 ![LEDs 0xA5](images/gui_pcie_led_a5.png)
 
+Close-up of the LED row (D0 is on the right), `0x1F` and `0xA5`:
+
+![LED close-up 0x1F](images/gui_pcie_leds_0x1f_zoom.png) ![LED close-up 0xA5](images/gui_pcie_leds_0xa5_zoom.png)
+
 The same on the M.2 module:
 
 ![M.2 module, chaser at 0x1F](images/gui_m2_chaser_0x1f.png)
+
+![M.2 LED close-up 0xA5](images/gui_m2_leds_0xa5_zoom.png)
 
 ## Writing the register yourself
 

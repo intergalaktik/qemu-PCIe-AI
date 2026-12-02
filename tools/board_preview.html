@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: BSD-3-Clause -->
 <!-- Preview of the board image and its states. No build step; same data the emulator GUI reads:
      profiles/<id>/profile.json -> image, pins.led[].sprite (on|off), pins.btn[].sprite (pressed|released).
-     Usage: python3 -m http.server 8766  (from the repo root), then
+     Usage: python3 -m http.server 8766 --bind 127.0.0.1  (from the repo root), then
      http://localhost:8766/tools/board_preview.html?profile=m2&led=a5&btn=1 -->
 <html lang="en">
 <meta charset="utf-8">

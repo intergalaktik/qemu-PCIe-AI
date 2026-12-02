@@ -44,7 +44,7 @@ class TestGuiBrowser(unittest.TestCase):
     def run_profile(self, profile):
         k = Running("--profile", profile)
         c = cmproto.Client(k.cmp_sock, 0xCC00CC00)
-        page = self.browser.new_page(viewport={"width": 1600, "height": 1100})
+        page = self.browser.new_page(viewport={"width": 1600, "height": 1200})
         errors = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
         page.on("pageerror", lambda e: errors.append(str(e)))
@@ -56,7 +56,7 @@ class TestGuiBrowser(unittest.TestCase):
             expect(page.locator("#hex")).to_have_text("0xA5", timeout=3000)
             time.sleep(0.3)
             self.assertEqual(leds_on(page), [bool(0xA5 >> i & 1) for i in range(8)], "LED images follow 0xA5")
-            page.screenshot(path=os.path.join(self.shots, f"gui_{profile}_led_a5.png"), full_page=True)
+            page.screenshot(path=os.path.join(self.shots, f"gui_{profile}_led_a5.png"))
             c.write(BTN_EV, 0x707)
             c.read(IO_ID)
             b = page.locator('.hot[data-btn="1"]').bounding_box()
@@ -64,7 +64,8 @@ class TestGuiBrowser(unittest.TestCase):
             page.mouse.down()
             expect(page.locator("#btn")).to_have_text("BTN2", timeout=3000)
             self.assertTrue(page.locator("#btn1").get_attribute("src").endswith("_pressed.png"))
-            page.screenshot(path=os.path.join(self.shots, f"gui_{profile}_btn2_pressed.png"), full_page=True)
+            page.screenshot(path=os.path.join(self.shots, f"gui_{profile}_btn2_pressed.png"))    # not full_page: a resize
+            self.assertEqual(c.read(0x108), 0x2, "BTN2 still held while the screenshot is taken")  # would release it
             page.mouse.up()
             time.sleep(0.3)
             self.assertEqual(c.read(BTN_EV), 0x202, "mouse click on BTN2 -> BTN_EVENT = 0x202 (press + release)")

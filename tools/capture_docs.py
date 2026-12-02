@@ -143,7 +143,8 @@ def shoot_terminal(browser, data, title, path, **kw):
 
 
 def shoot(page, path, locator=None):
-    (page.locator(locator) if locator else page).screenshot(path=path, **({} if locator else {"full_page": True}))
+    # never full_page: resizing the viewport would move the board under a held mouse button (mouseleave = release)
+    (page.locator(locator) if locator else page).screenshot(path=path)
     print("image", os.path.relpath(path, ROOT), flush=True)
 
 
@@ -165,6 +166,16 @@ def wait_state(port, cond, timeout=30):
     raise TimeoutError("card state condition not met")
 
 
+def shoot_leds(page, path, margin=60):
+    """Close-up of the LED row (union of the LED sprites)."""
+    boxes = [page.locator(f"#led{i}").bounding_box() for i in range(8)]
+    x0, y0 = min(b["x"] for b in boxes) - margin, min(b["y"] for b in boxes) - margin
+    x1 = max(b["x"] + b["width"] for b in boxes) + margin
+    y1 = max(b["y"] + b["height"] for b in boxes) + margin
+    page.screenshot(path=path, clip={"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0})
+    print("image", os.path.relpath(path, ROOT), flush=True)
+
+
 def hold_button(page, i, seconds):
     b = page.locator(f'.hot[data-btn="{i}"]').bounding_box()
     page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
@@ -184,13 +195,13 @@ def login(con, password, start):
     pos = len(con.raw)
     con.type(password + "\n", delay=0.01)
     con.wait(r"root@emu-guest:[^\n]*# $", 60, pos)
-    con.run("dmesg -n 1                      # keep kernel messages off this console")
+    con.run(f"stty cols {COLS} rows {ROWS}; dmesg -n 1      # terminal size; keep kernel messages off the console")
     con.run("cd /opt/emu")
 
 
 def session(browser, con, port, out, profile, password, start):
     tag = profile
-    page = browser.new_page(viewport={"width": 1500, "height": 1000})
+    page = browser.new_page(viewport={"width": 1500, "height": 1060})
     page.goto(f"http://127.0.0.1:{port}/")
     expect(page.locator("#pid")).to_contain_text(":", timeout=60000)
     time.sleep(1)
@@ -211,11 +222,13 @@ def session(browser, con, port, out, profile, password, start):
     wait_state(port, lambda s: s["led"] == 0x1F, 60)
     time.sleep(0.2)
     shoot(page, f"{out}/gui_{tag}_chaser_0x1f.png")
+    shoot_leds(page, f"{out}/gui_{tag}_leds_0x1f_zoom.png")
     wait_state(port, lambda s: s["led"] == 0xA5 and s["counters"]["write"] >= 17, 60)
     con.wait(r"^EMU: LED_CHASER_OK", 60, s1)
     con.wait(r"root@emu-guest:[^\n]*# $", 30, len(con.raw) - 200)
     time.sleep(0.5)
     shoot(page, f"{out}/gui_{tag}_led_a5.png")
+    shoot_leds(page, f"{out}/gui_{tag}_leds_0xa5_zoom.png")
     shoot_terminal(browser, bytes(con.raw[s1:]), f"guest serial console — LEDs ({tag})", f"{out}/term_{tag}_leds.png")
 
     s2 = con.prompt_before(len(con.raw))
@@ -251,7 +264,7 @@ def main():
     ap.add_argument("--out", default=os.path.join(ROOT, "docs/images"))
     ap.add_argument("--profiles", default="pcie,m2")
     ap.add_argument("--host-log", action="append", default=[],
-                    help="TITLE=FILE: also draw a captured host terminal log (e.g. 'deps.sh=deps.log')")
+                    help="TITLE=FILE: also draw a captured host terminal log as images/term_host_<file name>.png")
     a = ap.parse_args()
     out = os.path.abspath(a.out)
     os.makedirs(out, exist_ok=True)
@@ -269,7 +282,7 @@ def main():
             title, path = spec.split("=", 1)
             with open(path, "rb") as f:
                 data = f.read()
-            name = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
+            name = re.sub(r"[^a-z0-9]+", "_", os.path.splitext(os.path.basename(path))[0].lower()).strip("_")
             shoot_terminal(browser, data, title, f"{out}/term_host_{name}.png", rows=max(8, data.count(b"\n") + 2))
         if not profiles[0]:
             browser.close()
@@ -287,11 +300,11 @@ def main():
             page = None
             for n, profile in enumerate(profiles):
                 if n:
+                    start = len(con.raw)
                     page.get_by_role("button", name="M.2 module" if profile == "m2" else "PCIe card").click()
                     time.sleep(1)
                     shoot(page, f"{out}/gui_switch_to_{profile}.png")
                     page.close()
-                    start = len(con.raw)
                     con.wait(r"^card: .*\(" + profile + ",", 120, start)
                 page = session(browser, con, port, out, profile, password, start)
             log = sorted(os.listdir(os.path.join(work, "log")))[-1]

@@ -92,16 +92,20 @@ class TestProfiles(unittest.TestCase):
     """Shipped profiles: image and sprites exist, sizes match, pins lie on the board (alpha > 0)."""
     def test_profiles(self):
         for pp in PROFILES:
-            p = json.load(open(pp, encoding="utf-8")); d = os.path.dirname(pp)
-            img = Image.open(os.path.join(d, p["image"]["file"]))
+            with open(pp, encoding="utf-8") as f:
+                p = json.load(f)
+            d = os.path.dirname(pp)
+            with Image.open(os.path.join(d, p["image"]["file"])) as im:
+                img = im.convert("RGBA")
             self.assertEqual(img.size, (p["image"]["width"], p["image"]["height"]), pp)
             self.assertEqual(len(p["pins"]["led"]), 8); self.assertEqual(len(p["pins"]["btn"]), 3)
             for g in ("led", "btn"):
                 for x in p["pins"][g]:
-                    self.assertGreater(img.convert("RGBA").getpixel((x["x"], x["y"]))[3], 200, (pp, g, x["i"]))
+                    self.assertGreater(img.getpixel((x["x"], x["y"]))[3], 200, (pp, g, x["i"]))
                     s = x["sprite"]
                     for st in [v for k, v in s.items() if isinstance(v, str)]:
-                        self.assertEqual(Image.open(os.path.join(d, st)).size, (s["w"], s["h"]), (pp, st))
+                        with Image.open(os.path.join(d, st)) as sp:
+                            self.assertEqual(sp.size, (s["w"], s["h"]), (pp, st))
                     self.assertTrue(s["x"] <= x["x"] < s["x"] + s["w"] and s["y"] <= x["y"] < s["y"] + s["h"])
             xs = [x["x"] for x in p["pins"]["led"]]; ys = [x["y"] for x in p["pins"]["led"]]
             self.assertEqual(len(set(zip(xs, ys))), 8, pp)                   # 8 distinct spots, in a row
@@ -119,7 +123,9 @@ class TestSpriteStacking(unittest.TestCase):
     transparent outside its own LED, otherwise an unlit neighbour covers the glow (bug found in board_preview.html)."""
     def test_every_bit_lights_regardless_of_neighbours(self):
         for pp in PROFILES:
-            p = json.load(open(pp, encoding="utf-8")); d = os.path.dirname(pp)
+            with open(pp, encoding="utf-8") as f:
+                p = json.load(f)
+            d = os.path.dirname(pp)
             base = Image.open(os.path.join(d, p["image"]["file"])).convert("RGBA")
             for pattern in (0xFF, 0xA5, 0x5A, 0x01, 0x80):
                 c = base.copy()
@@ -135,7 +141,9 @@ class TestSpriteStacking(unittest.TestCase):
 
     def test_sprite_edges_transparent(self):
         for pp in PROFILES:
-            p = json.load(open(pp, encoding="utf-8")); d = os.path.dirname(pp)
+            with open(pp, encoding="utf-8") as f:
+                p = json.load(f)
+            d = os.path.dirname(pp)
             for L in p["pins"]["led"]:
                 for st in ("on", "off"):
                     im = Image.open(os.path.join(d, L["sprite"][st])).convert("RGBA"); w, h = im.size

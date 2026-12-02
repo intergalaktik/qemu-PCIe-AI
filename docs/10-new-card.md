@@ -42,7 +42,7 @@ It writes `board.png`, the sprites in `overlay/`, two `preview_*.png` check imag
 fields of the profile. `tools/board_preview.html` shows any LED/button state without running the emulator:
 
 ```sh
-python3 -m http.server 8766        # in the repository root
+python3 -m http.server 8766 --bind 127.0.0.1        # in the repository root
 # http://localhost:8766/tools/board_preview.html?profile=m2&led=a5&btn=1
 ```
 

@@ -29,6 +29,6 @@ No code from openCologne-PCIE, openPCIE_BFM or other GPL projects is included. T
 The board images in `profiles/*/board.png`, `profiles/*/overlay/*.png` and `profiles/*/preview_*.png`
 are rendered from the KiCad designs of the ulx5-PCIe-1x card and the ULX5M-M2 module.
 
-Board artwork © Intergalaktik d.o.o., used with permission.
-
-The screenshots in `docs/images/` were taken from the running emulator and contain this artwork.
+The board artwork is © 2026 Intergalaktik d.o.o. and is licensed under the same **BSD 3-Clause License** as
+the code (see [LICENSE](LICENSE)). The screenshots in `docs/images/` were taken from the running emulator,
+contain this artwork and are under the same license.

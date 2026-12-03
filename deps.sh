@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # deps.sh — emulator dependencies WITHOUT root (Debian 13 trixie / Raspberry Pi OS trixie, amd64 or arm64):
 #   QEMU >= 10.1.1 from trixie-backports (has vfio-user-pci) + every library it needs that is not installed
-#   + SeaBIOS/iPXE/UEFI, unpacked from .deb files; libvfio-user (git, pinned revision, meson/ninja in a venv);
+#   + SeaBIOS/iPXE/UEFI, unpacked from .deb files; libvfio-user (git, pinned revision, meson/ninja pinned by hash in a venv);
 #   card_vfu; the Debian 13 cloud image for the guest.
 #   ./deps.sh [DEST]        (default ./.deps; emu.sh looks there or in EMU_DEPS)
 # With root it is shorter: apt install -t trixie-backports qemu-system-x86|qemu-system-arm qemu-efi-aarch64 \
@@ -10,14 +10,19 @@
 #
 # Integrity: everything is downloaded over https; InRelease is verified with gpgv against the Debian archive
 # keyring, Packages.xz by the SHA256 from the signed part of InRelease, every .deb by the SHA256 from Packages;
-# libvfio-user is a pinned git commit; the guest image must match SHA512SUMS (a mismatch stops the script).
+# libvfio-user is a pinned git commit; the guest image is a dated Debian release whose SHA512 is kept in this file
+# (a mismatch stops the script). QEMU is deliberately the current trixie-backports package (security fixes).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 D=${1:-${EMU_DEPS:-$HERE/.deps}}
 mkdir -p "$D"
 D=$(cd "$D" && pwd)
 LIBVFIO_USER_REV=${LIBVFIO_USER_REV:-36e7d004965182d4e13a159a14c590c00a88c029}
-MESON_VERSION=1.12.1 NINJA_VERSION=1.13.2
+# Debian 13 generic cloud image, https://cloud.debian.org/images/cloud/trixie/<release>/ — to update, take a new
+# release and copy its SHA512 values from that directory's SHA512SUMS (and run make e2e)
+GUEST_IMAGE_RELEASE=20261130-2678
+GUEST_IMAGE_SHA512_amd64=34df5beb4e112480ee30c205083cc0890ca2b9f27471b15dcf183799c3c5a547ce0b5fa75fcf1447a353ba077a9da1fee2820ef147027a977c57ffc3f8fe7af0
+GUEST_IMAGE_SHA512_arm64=cb7b8eeebba4ba932fbae212e4753d01ea6df1886d896ce8aee90200744bae7ef9b737de117ac9c3fd89b65a1c282f0fbaf3143769d00c619390c9c3117c052f
 A=$(dpkg --print-architecture)                       # amd64 | arm64
 case $A in amd64) QS=qemu-system-x86; ML=x86_64-linux-gnu; SL=amd64; QA=x86_64 ;;
            arm64) QS=qemu-system-arm; ML=aarch64-linux-gnu; SL=arm64; QA=aarch64 ;;
@@ -81,7 +86,9 @@ if ldd "$Q" | grep 'not found'; then echo "deps.sh: QEMU is missing the librarie
 echo "deps.sh: $("$Q" --version | head -1), vfio-user-pci OK"
 
 # libvfio-user (pinned commit; meson and ninja pinned in a private venv)
-[ -x "$D/venv/bin/meson" ] || { python3 -m venv "$D/venv"; "$D/venv/bin/pip" -q install "meson==$MESON_VERSION" "ninja==$NINJA_VERSION"; }
+# (versions and SHA256 of every PyPI file in tools/build-requirements.txt; pip refuses anything else)
+[ -x "$D/venv/bin/meson" ] || { python3 -m venv "$D/venv"
+    "$D/venv/bin/pip" -q install --require-hashes --only-binary :all: -r "$HERE/tools/build-requirements.txt"; }
 [ -d "$D/src-libvfio-user" ] || git clone -q https://github.com/nutanix/libvfio-user.git "$D/src-libvfio-user"
 cd "$D/src-libvfio-user"
 git fetch -q origin "$LIBVFIO_USER_REV" 2>/dev/null || true
@@ -93,14 +100,23 @@ VFU=$D/vfu "$HERE/vfu/build.sh"
 
 # guest image
 cd "$D/guest"
-G=debian-13-generic-$SL.qcow2
-U=${EMU_IMAGE_URL:-https://cloud.debian.org/images/cloud/trixie/latest}
-curl -sfLo SHA512SUMS "$U/SHA512SUMS"
-if [ -f "$G" ] && ! grep " $G\$" SHA512SUMS | sha512sum -c --strict --quiet 2>/dev/null; then
-    echo "deps.sh: $G is older than '$U' — downloading again" >&2
+G=debian-13-generic-$SL.qcow2                         # the name emu.sh looks for
+if [ -n "${EMU_IMAGE_URL:-}" ]; then
+    # your own choice of release (e.g. .../trixie/latest): checked only against that server's SHA512SUMS
+    U=$EMU_IMAGE_URL SRC=$G
+    curl -sfLo SHA512SUMS "$U/SHA512SUMS"
+    H=$(awk -v F="$SRC" '$2==F{print $1}' SHA512SUMS)
+    echo "deps.sh: WARNING: EMU_IMAGE_URL — the guest image is checked against $U/SHA512SUMS, not against this repository" >&2
+else
+    U=https://cloud.debian.org/images/cloud/trixie/$GUEST_IMAGE_RELEASE SRC=debian-13-generic-$SL-$GUEST_IMAGE_RELEASE.qcow2
+    H=GUEST_IMAGE_SHA512_$SL; H=${!H}
+fi
+[[ $H =~ ^[0-9a-f]{128}$ ]] || { echo "deps.sh: no SHA512 for $SRC" >&2; exit 1; }
+if [ -f "$G" ] && ! echo "$H  $G" | sha512sum -c --strict --quiet 2>/dev/null; then
+    echo "deps.sh: $G is not $SRC — downloading again" >&2
     rm -f "$G"
 fi
-if [ ! -f "$G" ]; then curl -sfLo "$G.part" "$U/$G"; mv "$G.part" "$G"; fi
-grep " $G\$" SHA512SUMS | sha512sum -c --strict --quiet \
-    || { echo "deps.sh: SHA512 of $G does not match $U/SHA512SUMS — refusing to use it" >&2; rm -f "$G"; exit 1; }
-echo "deps.sh: done -> $D (QEMU $QV, libvfio-user $LIBVFIO_USER_REV, card_vfu, $G)"
+if [ ! -f "$G" ]; then curl -sfLo "$G.part" "$U/$SRC"; mv "$G.part" "$G"; fi
+echo "$H  $G" | sha512sum -c --strict --quiet \
+    || { echo "deps.sh: SHA512 of $G ($U/$SRC) does not match — refusing to use it" >&2; rm -f "$G"; exit 1; }
+echo "deps.sh: done -> $D (QEMU $QV, libvfio-user $LIBVFIO_USER_REV, card_vfu, $SRC)"

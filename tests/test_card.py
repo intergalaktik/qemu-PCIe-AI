@@ -217,7 +217,7 @@ class TestCardPcie(unittest.TestCase):
     def test_log_is_jsonl_with_led_write(self):
         self.c.write(LED, 0x81)
         self.c.read(LED)
-        path = self.k.state()["log"]
+        path = os.path.join(self.k.log, self.k.state()["log"])
         with open(path, encoding="utf-8") as f:
             records = [json.loads(r) for r in f]
         self.assertTrue(any(z.get("op") == "wr" and z.get("reg") == "LED" and z.get("v") == "0x81" for z in records))

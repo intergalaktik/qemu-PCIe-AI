@@ -9,7 +9,8 @@ One process (Python standard library only, Python >= 3.11):
   * a JSONL log of every access and event.
 
   python3 card.py --profile pcie|m2 [--variant eerie] [--level target|led_only|led_blink]
-                  [--run DIR] [--gui 127.0.0.1:8765] [--log logs/] [--no-vfu]
+                  [--run DIR] [--gui 127.0.0.1:8765] [--gui-host NAME] [--log logs/] [--log-max-mb 100]
+                  [--http-timeout 10] [--max-conn 32] [--no-vfu]
 
 Exit code 3 = the GUI asked for another profile (written to DIR/profile.request); emu.sh then
 restarts the card and QEMU with the new profile (the PCI ID is fixed while the guest runs).
@@ -29,11 +30,13 @@ MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".json
 GUI_FILES = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/style.css": "style.css"}
 EXIT_PROFILE_CHANGE = 3
 MAX_BODY = 64 * 1024          # HTTP request body and WebSocket message limit
+WS_MAX_BUFFER = 1024 * 1024   # a GUI client with more than this waiting to be sent is too slow: it is closed
+WILDCARD = ("0.0.0.0", "::")
 SECURITY_HEADERS = ("X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n"
                     "Content-Security-Policy: default-src 'self'; img-src 'self'; connect-src 'self'; "
                     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'\r\n")
 STATUS_TEXT = {200: "OK", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
-               413: "Payload Too Large", 500: "Internal Server Error"}
+               413: "Payload Too Large", 500: "Internal Server Error", 503: "Service Unavailable"}
 
 
 class BadRequest(ValueError):
@@ -41,16 +44,29 @@ class BadRequest(ValueError):
 
 
 class Log:
-    """JSONL file + forwarding of every line to the GUI."""
+    """JSONL file + forwarding of every line to the GUI. The guest decides how much is logged, so the file is
+    bounded: at max_bytes it is renamed to NAME.1 (replacing an older NAME.1) and a new file is started —
+    the log never takes more than 2 x max_bytes of disk (0 = no limit)."""
 
-    def __init__(self, path, on_line):
+    def __init__(self, path, on_line, max_bytes=0):
         self.f = open(path, "a", encoding="utf-8") if path else None
-        self.path, self.on_line = path, on_line
+        self.path, self.on_line, self.max_bytes = path, on_line, max_bytes
+        self.size = self.f.tell() if self.f else 0
 
     def write(self, s):
         if self.f:
+            b = len(s.encode("utf-8"))
+            if self.max_bytes and self.size + b > self.max_bytes and self.size:
+                self.f.close()
+                os.replace(self.path, self.path + ".1")
+                self.f = open(self.path, "w", encoding="utf-8")
+                note = json.dumps({"t": json.loads(s.splitlines()[0]).get("t"), "src": "card", "op": "log_rotated",
+                                   "v": os.path.basename(self.path) + ".1"}) + "\n"
+                self.f.write(note)
+                self.size = len(note)
             self.f.write(s)
             self.f.flush()
+            self.size += b
         for line in s.splitlines():
             if line.strip():
                 self.on_line(json.loads(line))
@@ -70,6 +86,7 @@ class Card:
         pc = self.p["pcie"]
         self.vid, self.did = cd.num(pc["vendor_id"]), cd.num(pc["device_id"])
         self.ws = set()                         # open GUI clients (asyncio.StreamWriter)
+        self.conns = 0                          # open HTTP + WebSocket connections (--max-conn)
         self.recent = collections.deque(maxlen=200)     # last log records, replayed to a GUI that connects later
         self.cmp_w = None                       # CMP connection to card_vfu
         self.guest_connected = False
@@ -77,7 +94,7 @@ class Card:
         if a.log:
             os.makedirs(a.log, exist_ok=True)
         name = f"card-{self.profile_id}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
-        self.log = Log(os.path.join(a.log, name) if a.log else None, self._log_gui)
+        self.log = Log(os.path.join(a.log, name) if a.log else None, self._log_gui, int(a.log_max_mb * 1024 * 1024))
         self.model = cd.Model(self.desc, level=a.level, on_event=self._event, log=self.log)
         self.model.set_link(False)
         self.level = self.model.level
@@ -114,16 +131,19 @@ class Card:
         fr = ws_frame(json.dumps(msg, ensure_ascii=False).encode())
         for w in list(self.ws):
             try:
+                if w.transport.get_write_buffer_size() > WS_MAX_BUFFER:   # the client does not read: drop it
+                    raise BufferError
                 w.write(fr)
             except Exception:
                 self.ws.discard(w)
+                w.close()
 
     def state(self):
         m = self.model
         return {"t": "state", "profile": self.profile_id, "name": self.p["name"], "level": self.level,
                 "led": m.led(), "btn": m.btn, "irq_mode": m.irq_mode, "guest": self.guest_connected,
                 "link": self.guest_connected, "counters": dict(m.cnt), "id": f"{self.vid:04x}:{self.did:04x}",
-                "log": self.log.path}
+                "log": os.path.basename(self.log.path) if self.log.path else None}
 
     def _set_guest(self, up):
         self.guest_connected = up
@@ -177,9 +197,19 @@ class Card:
 
     # ---------------------------------------------------------------- HTTP + WebSocket
     async def http_conn(self, r, w):
+        if self.conns >= self.a.max_conn:
+            return await self._reply(w, 503, "text/plain; charset=utf-8", b"too many connections")
+        self.conns += 1
         try:
-            req = (await r.readuntil(b"\r\n\r\n")).decode("latin-1")
-        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionResetError):
+            await self._http_conn(r, w)
+        finally:
+            self.conns -= 1
+
+    async def _http_conn(self, r, w):
+        timeout = self.a.http_timeout          # a client that does not finish its request in time is dropped
+        try:
+            req = (await asyncio.wait_for(r.readuntil(b"\r\n\r\n"), timeout)).decode("latin-1")
+        except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionResetError, TimeoutError):
             w.close()
             return
         first, *hdr = req.split("\r\n")
@@ -201,7 +231,11 @@ class Card:
             length = -1
         if not 0 <= length <= MAX_BODY:
             return await self._reply(w, 413 if length > MAX_BODY else 400, "text/plain; charset=utf-8", b"bad body length")
-        body = await r.readexactly(length) if length else b""
+        try:
+            body = await asyncio.wait_for(r.readexactly(length), timeout) if length else b""
+        except (asyncio.IncompleteReadError, ConnectionResetError, TimeoutError):
+            w.close()
+            return
         refused = self.refused(h)
         if refused:
             self.log.add(self.t0, src="card", op="rejected", v=refused, reg=u.path)
@@ -233,7 +267,7 @@ class Card:
         Host (cross-site WebSocket/POST protection). Clients without Origin (gui_click.py, tests, curl) pass."""
         host = h.get("host", "")
         name = urlsplit("//" + host).hostname or ""
-        if name not in self.allowed_hosts and "*" not in self.allowed_hosts:
+        if name not in self.allowed_hosts:
             return f"Host {host} is not allowed (see --gui-host)"
         origin = h.get("origin")
         if origin and urlsplit(origin).netloc != host:
@@ -384,21 +418,20 @@ class Card:
             cmp_srv = await asyncio.start_unix_server(self.cmp_conn, cmp_sock)
         finally:
             os.umask(old)
-        host, _, port = self.a.gui.rpartition(":")
-        self.allowed_hosts = {"127.0.0.1", "localhost", "::1", host.strip("[]")} | set(self.a.gui_host or [])
-        if host in ("0.0.0.0", "::"):
-            self.allowed_hosts |= set(self.a.gui_host or ["*"])
-        http_srv = await asyncio.start_server(self.http_conn, host or "127.0.0.1", int(port))
+        host, port = gui_addr(self.a.gui)
+        self.allowed_hosts = {"127.0.0.1", "localhost", "::1", host} | set(self.a.gui_host or [])
+        http_srv = await asyncio.start_server(self.http_conn, host, port)
         port = http_srv.sockets[0].getsockname()[1]
         with open(os.path.join(run, "gui.port"), "w") as f:
             f.write(f"{port}\n")
         self.log.add(self.t0, src="card", op="start", v=self.profile_id, reg=self.level)
         print(f"card: {self.p['name']} ({self.profile_id}, {self.vid:04x}:{self.did:04x}, level {self.level})",
               flush=True)
-        print(f"card: GUI http://{host or '127.0.0.1'}:{port}/   CMP {cmp_sock}", flush=True)
+        print(f"card: GUI http://{host}:{port}/   CMP {cmp_sock}", flush=True)
         print(f"card: log {self.log.path}", flush=True)
-        if host in ("0.0.0.0", "::"):
-            print("card: WARNING: the GUI has no password and now listens on every network interface", flush=True)
+        if host in WILDCARD:
+            print("card: WARNING: the GUI has no password and now listens on every network interface; allowed Host "
+                  f"names: {', '.join(sorted(self.allowed_hosts))}", flush=True)
         if not self.a.no_vfu:
             arg = self.vfu_args(vfu_sock, cmp_sock)
             self.vfu = await asyncio.create_subprocess_exec(*arg)
@@ -416,6 +449,12 @@ class Card:
         http_srv.close()
         self.log.add(self.t0, src="card", op="stop", v=self.exit_code)
         return self.exit_code
+
+
+def gui_addr(gui):
+    """'HOST:PORT' or '[V6]:PORT' -> (host, port); an empty host means 127.0.0.1."""
+    host, _, port = gui.rpartition(":")
+    return host.strip("[]") or "127.0.0.1", int(port)
 
 
 def json_object(data):
@@ -465,8 +504,12 @@ def parse_args(argv=None):
     p.add_argument("--run", help="socket directory (default: a new private mkdtemp)")
     p.add_argument("--gui", default="127.0.0.1:8765", help="HOST:PORT (port 0 = any free port)")
     p.add_argument("--gui-host", action="append",
-                   help="extra allowed name in the Host header (e.g. the machine name with --gui 0.0.0.0:PORT)")
+                   help="extra allowed name in the Host header; required with --gui 0.0.0.0:PORT (e.g. the machine name)")
     p.add_argument("--log", default=os.path.join(HERE, "logs"), help="log directory ('' = no log file)")
+    p.add_argument("--log-max-mb", type=float, default=100,
+                   help="the log file is rotated at this size, one old file is kept (default 100; 0 = no limit)")
+    p.add_argument("--http-timeout", type=float, default=10, help="seconds a client has to send its request (default 10)")
+    p.add_argument("--max-conn", type=int, default=32, help="open HTTP + WebSocket connections at most (default 32)")
     p.add_argument("--vfu-bin", default=os.path.join(HERE, "vfu", "card_vfu"))
     p.add_argument("--no-vfu", action="store_true", help="no vfio-user server (test CMP client instead)")
     p.add_argument("-v", "--verbose", action="store_true")
@@ -475,6 +518,16 @@ def parse_args(argv=None):
 
 def main(argv=None):
     a = parse_args(argv)
+    try:
+        host, _ = gui_addr(a.gui)
+    except ValueError:
+        print(f"card: --gui {a.gui} is not HOST:PORT", file=sys.stderr)
+        return 2
+    if host in WILDCARD and not a.gui_host:
+        print(f"card: --gui {a.gui} listens on every network interface and the GUI has no password; name the address "
+              "you will open in the browser with --gui-host (e.g. --gui-host $(hostname)), or keep the default "
+              "--gui 127.0.0.1:8765", file=sys.stderr)
+        return 2
     try:
         k = Card(a)
     except (cd.DescError, OSError, ValueError, KeyError) as e:

@@ -56,9 +56,10 @@ make e2e                                     # or: ./e2e_qemu.sh OUT --profile m
 
 `e2e_qemu.sh` starts `emu.sh --demo`; the guest runs `guest_demo.sh` on the serial console, the script clicks
 the buttons through the GUI's WebSocket and checks the console and the JSONL log: `lspci` shows the card,
-`blink.py --verify` and the LED chaser write the LED register (the log must hold blink.py's exact `1,0 ×5, 0`
+`curl` from the guest to the host GUI at `10.0.2.2` fails (the guest network is isolated; with `EMU_NET=user`
+the same request must succeed instead, which proves the probe works), `blink.py --verify` and the LED chaser write the LED register (the log must hold blink.py's exact `1,0 ×5, 0`
 sequence spanning 0.9–3.0 s), BTN2 arrives in the guest as INTx and BTN3 through the
-status register. It passes only with 11 `PASS` lines and no `FAIL`; console markers are matched at the start
+status register. It passes only with 12 `PASS` lines and no `FAIL`; console markers are matched at the start
 of a line only. Takes 3–10 minutes under TCG.
 
 ![e2e_qemu.sh result](images/term_host_e2e.png)

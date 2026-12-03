@@ -3,19 +3,25 @@
 # emu.sh — PCIe card emulator: card.py (model + GUI + log) -> card_vfu (vfio-user) -> QEMU guest.
 #
 #   ./emu.sh [--profile pcie|m2] [--variant eerie] [--level target|led_only|led_blink]
-#            [--image GUEST.qcow2] [--arch x86_64|aarch64] [--gui 127.0.0.1:8765] [--demo] [--no-qemu]
+#            [--image GUEST.qcow2] [--arch x86_64|aarch64] [--gui 127.0.0.1:8765] [--gui-host NAME]
+#            [--demo] [--no-qemu]
 #
 # The guest is the Debian 13 cloud image; cloud-init (NoCloud seed disk made by QEMU, no root, no ISO tools)
-# sets a root password, installs pciutils and copies the examples from guest/ to /opt/emu.
+# sets a root password and copies the examples from guest/ to /opt/emu. Nothing is installed: lspci (pciutils),
+# python3 and curl are already in the image, so the guest needs no network.
 # --demo: the guest runs guest_demo.sh by itself (lspci, blink.py, waits for button clicks) and powers off.
 # Clicking "PCIe card / M.2 module" in the GUI restarts the card and QEMU with the other profile.
 #
 # Environment: QEMU=<qemu-system-*>, QEMU_L=<firmware dir>, EMU_DEPS=<deps.sh dir, default ./.deps>,
 #              EMU_RUN=<socket dir>, EMU_LOG=<log dir>, EMU_ACCEL=kvm|tcg (default: kvm if /dev/kvm is writable),
-#              EMU_MEM=1G, EMU_SMP=4, EMU_TIMEOUT (demo), EMU_EFI=<aarch64 UEFI>, EMU_GUEST_PASSWORD (default: random).
+#              EMU_MEM=1G, EMU_SMP=4, EMU_TIMEOUT (demo), EMU_EFI=<aarch64 UEFI>,
+#              EMU_GUEST_PASSWORD=[A-Za-z0-9._-]+ (default: random),
+#              EMU_NET=restrict (default: a NIC that reaches neither the host nor the internet) | none (no NIC)
+#                     | user (internet AND every service on the host's 127.0.0.1 through 10.0.2.2 — see SECURITY.md).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 PROFILE=pcie VARIANT= LEVEL= ARCH=$(uname -m) GUI=127.0.0.1:8765 DEMO=0 NO_QEMU=0 IMAGE=
+GUI_HOSTS=()
 while [ $# -gt 0 ]; do
     case $1 in
     --profile) PROFILE=$2; shift ;;
@@ -24,15 +30,31 @@ while [ $# -gt 0 ]; do
     --image) IMAGE=$2; shift ;;
     --arch) ARCH=$2; shift ;;
     --gui) GUI=$2; shift ;;
+    --gui-host) GUI_HOSTS+=(--gui-host "$2"); shift ;;
     --demo) DEMO=1 ;;
     --no-qemu) NO_QEMU=1 ;;
-    -h|--help) sed -n '3,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,20p' "$0"; exit 0 ;;
     *) echo "emu.sh: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
 done
 [ "$ARCH" = arm64 ] && ARCH=aarch64
 NO_VFU=; [ "$NO_QEMU" = 1 ] && NO_VFU=1
+
+# ---- guest network. QEMU user networking (SLIRP) maps 10.0.2.2 to the host's 127.0.0.1, so an unrestricted
+#      guest reaches every local service of the user (this GUI, databases, notebooks, ...). Default: restrict=on —
+#      the guest keeps a NIC and DHCP (normal boot) but cannot open a connection to the host or the internet.
+net_args() {
+    case ${EMU_NET:-restrict} in
+    restrict) echo "-netdev user,id=n0,restrict=on -device virtio-net-pci,netdev=n0" ;;
+    none) echo "-nic none" ;;
+    user)
+        echo "emu.sh: WARNING: EMU_NET=user — the guest can reach the internet AND every service listening on this" \
+             "machine's 127.0.0.1 (as 10.0.2.2), including the emulator GUI. Use it only with a guest you trust." >&2
+        echo "-netdev user,id=n0 -device virtio-net-pci,netdev=n0" ;;
+    *) echo "emu.sh: EMU_NET=${EMU_NET} — use restrict (default), none or user" >&2; return 2 ;;
+    esac
+}
 
 # ---- QEMU: from the system (>= 10.1.1, with vfio-user-pci) or unpacked from .deb packages by deps.sh
 DEPS=${EMU_DEPS:-$HERE/.deps}
@@ -77,6 +99,8 @@ SEED=$RUN/seed
 mkdir -p "$SEED"
 chmod 700 "$SEED"
 PASSWORD=${EMU_GUEST_PASSWORD:-$(python3 -c 'import secrets; print(secrets.token_urlsafe(9))')}
+[[ $PASSWORD =~ ^[A-Za-z0-9._-]+$ ]] \
+    || { echo "emu.sh: EMU_GUEST_PASSWORD may only contain A-Z a-z 0-9 . _ - (it is written into cloud-init YAML)" >&2; exit 2; }
 {
     echo "instance-id: emu-$(date +%s)"
     echo "local-hostname: emu-guest"
@@ -89,8 +113,6 @@ chpasswd:
   users:
     - {name: root, password: "$PASSWORD", type: text}
 ssh_pwauth: false
-package_update: true
-packages: [pciutils]
 write_files:
   - path: /etc/profile.d/emu.sh
     content: 'echo "PCIe card emulator examples: /opt/emu (blink.py, led_chaser.py, button_event.py, guest_demo.sh)"'
@@ -105,12 +127,13 @@ runcmd:
 EOF
     if [ "$DEMO" = 1 ]; then
         cat <<EOF
-  - [sh, -c, "EMU_TIMEOUT=${EMU_TIMEOUT:-300} bash /opt/emu/guest_demo.sh > /dev/console 2>&1; sleep 1; poweroff"]
+  - [sh, -c, "EMU_TIMEOUT=${EMU_TIMEOUT:-300} EMU_GUI_PORT=${GUI##*:} bash /opt/emu/guest_demo.sh > /dev/console 2>&1; sleep 1; poweroff"]
 EOF
     fi
 } >"$SEED/user-data"
 chmod 600 "$SEED/user-data"
 if [ "$NO_QEMU" = 0 ]; then
+    read -ra NET < <(net_args) && [ ${#NET[@]} -gt 0 ] || exit 2
     echo "emu.sh: guest login root / $PASSWORD (serial console in this terminal; Ctrl-a x quits QEMU)" >&2
 fi
 
@@ -120,7 +143,7 @@ if [ -z "$ACCEL" ]; then if [ -w /dev/kvm ]; then ACCEL=kvm; else ACCEL=tcg; fi;
 while :; do
     rm -f "$RUN/profile.request" "$RUN/card.sock"
     python3 "$HERE/card.py" --profile "$PROFILE" ${VARIANT:+--variant "$VARIANT"} ${LEVEL:+--level "$LEVEL"} \
-        --run "$RUN" --gui "$GUI" --log "$LOGD" ${NO_VFU:+--no-vfu} &
+        --run "$RUN" --gui "$GUI" "${GUI_HOSTS[@]}" --log "$LOGD" ${NO_VFU:+--no-vfu} &
     KPID=$!
     PIDS+=($KPID)
     if [ "$NO_QEMU" = 1 ]; then
@@ -151,7 +174,7 @@ while :; do
             -device "{\"driver\":\"vfio-user-pci\",\"bus\":\"rp0\",\"socket\":{\"path\":\"$RUN/card.sock\",\"type\":\"unix\"}}" \
             -drive file="$IMAGE",if=virtio,snapshot=on \
             -drive driver=vvfat,dir="$SEED",label=cidata,read-only=on,if=virtio \
-            -netdev user,id=n0 -device virtio-net-pci,netdev=n0 \
+            "${NET[@]}" \
             -pidfile "$RUN/qemu.pid" -nographic -serial mon:stdio <&0 &
         QPID=$!
         wait "$QPID" || true

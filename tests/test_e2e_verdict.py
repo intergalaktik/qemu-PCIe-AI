@@ -20,10 +20,11 @@ STUB = textwrap.dedent("""\
     """)
 
 GOOD_CONSOLE = """\
-EMU: GUEST Linux 6.12.0 x86_64
+EMU: GUEST Linux 6.12.0 x86_64 (getty: wait_woken)
 EMU: LSPCI_BEGIN
 01:00.0 Unassigned class [ff00]: Device [cc00:cc00] (rev 01)
 EMU: LSPCI_END
+EMU: HOST_LOOPBACK_BLOCKED 10.0.2.2:9 (curl exit 7)
 EMU: LED_CHASER_OK IO_ID=0x494f0001
 EMU: BLINK_OK
 EMU: WAIT_BUTTON_IRQ
@@ -81,6 +82,7 @@ class TestE2eVerdict(unittest.TestCase):
                 f.write(STUB)
             os.chmod(stub, 0o700)
             env = dict(os.environ, E2E_EMU=stub, E2E_STUB_DIR=stub_dir, EMU_PORT="9")   # port 9: clicks fail fast
+            env.pop("EMU_NET", None)
             p = subprocess.run([os.path.join(ROOT, "e2e_qemu.sh"), os.path.join(tmp, "out")], env=env,
                                capture_output=True, text=True, timeout=120)
             with open(os.path.join(tmp, "out", "e2e_result.txt")) as f:
@@ -108,11 +110,25 @@ class TestE2eVerdict(unittest.TestCase):
         self.assertNotIn("PASS click BTN2", res)
 
     def test_any_missing_step_fails(self):
-        for line in ("EMU: LSPCI_END", "EMU: LED_CHASER_OK", "EMU: BLINK_OK", "EMU: BUTTON_IRQ_OK",
+        for line in ("EMU: LSPCI_END", "EMU: HOST_LOOPBACK_BLOCKED", "EMU: LED_CHASER_OK", "EMU: BLINK_OK", "EMU: BUTTON_IRQ_OK",
                      "EMU: BUTTON_POLL_OK", "01:00.0 Unassigned class", "EVENT BTN2 pressed", "EVENT BTN3 pressed"):
             with self.subTest(missing=line):
                 console = "".join(l + "\n" for l in GOOD_CONSOLE.splitlines() if not l.startswith(line))
                 self.assertFails(console, why=f"without '{line}'")
+
+    def test_guest_reaching_the_host_fails(self):
+        """M1: a guest that can open the host's 127.0.0.1 through 10.0.2.2 is a FAIL by default."""
+        res = self.assertFails(GOOD_CONSOLE.replace("EMU: HOST_LOOPBACK_BLOCKED 10.0.2.2:9 (curl exit 7)",
+                                                    "EMU: HOST_LOOPBACK_OPEN 10.0.2.2:9"), why="open host loopback")
+        self.assertIn("FAIL the guest reached the host's 127.0.0.1", res)
+
+    def test_getty_prompt_in_front_of_lspci_is_a_pass(self):
+        """A slow guest's getty prints "emu-guest login: " in the middle of the demo output (seen under TCG)."""
+        console = GOOD_CONSOLE.replace("01:00.0 Unassigned", "\nDebian GNU/Linux 13 emu-guest ttyS0\n\nemu-guest login: 01:00.0 Unassigned")
+        rc, res, _ = self.run_e2e(console, log())
+        self.assertEqual(rc, 0, res)
+        self.assertIn("PASS lspci output in the guest shows the card", res)
+        self.assertFails(GOOD_CONSOLE.replace("01:00.0 Unassigned", "+ echo 01:00.0 Unassigned"), why="echoed lspci line")
 
     def test_indented_marker_is_not_a_pass(self):
         self.assertFails(GOOD_CONSOLE.replace("EMU: BLINK_OK", "  echo EMU: BLINK_OK"), why="marker not at line start")

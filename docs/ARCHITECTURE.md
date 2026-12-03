@@ -79,4 +79,6 @@ the card and QEMU again with the new profile. The browser reconnects automatical
 `emu.sh` boots the Debian 13 generic cloud image with `snapshot=on` and configures it with cloud-init:
 the NoCloud seed is a read-only FAT disk labelled `cidata` that QEMU's `vvfat` driver builds from a
 directory in the private run directory (no ISO tools, no root, no network service). It sets the root
-password, installs `pciutils` and writes the examples from `guest/` to `/opt/emu`.
+password and writes the examples from `guest/` to `/opt/emu`; nothing is installed (`pciutils` is part of the
+image). The guest's NIC uses QEMU user networking with `restrict=on` (`EMU_NET`), so it cannot open
+connections to the host or the internet.

@@ -16,7 +16,8 @@ QEMU guest ──vfio-user──► card_vfu (C, libvfio-user) ──CMP──�
 - **Two boards:** PCIe x1 card and M.2 module, switchable from the GUI.
 - **Same register map as the target RTL** (`maps/card_io_v1.json`, [docs/REGISTER_MAP.md](docs/REGISTER_MAP.md)).
 - **Everything is logged** as JSON lines: every register access, click and interrupt.
-- **Safe by default:** the GUI listens on `127.0.0.1` only — see [SECURITY.md](SECURITY.md).
+- **Safe by default:** the GUI listens on `127.0.0.1` only, and the guest cannot reach your machine or the
+  internet (no network needed: the guest image already has `lspci`) — see [SECURITY.md](SECURITY.md).
 
 ## Quick start (Debian 13 / Ubuntu, x86_64 or arm64)
 
@@ -67,7 +68,7 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 
 | Path | Role |
 |---|---|
-| `emu.sh` | starts card + QEMU (cloud-init seed over HTTP, no root); `--demo`, `--no-qemu` |
+| `emu.sh` | starts card + QEMU (cloud-init from a read-only seed disk, no root, isolated guest network); `--demo`, `--no-qemu` |
 | `card.py` | the card process: model + CMP server + HTTP/WebSocket GUI + JSONL log |
 | `card_desc.py` | profile/map loader and validator, reference register model, register map generator |
 | `cmproto.py` | CMP frames (card ↔ model protocol) and a synchronous test client |
@@ -92,5 +93,7 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 
 ## License
 
-BSD 3-Clause, see [LICENSE](LICENSE). Third-party components and the board artwork:
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+BSD 3-Clause, see [LICENSE](LICENSE). The license covers everything in this repository: the code, the
+documentation, and the board artwork (`profiles/*/` images rendered from the KiCad designs of the
+ulx5-PCIe-1x card and the ULX5M-M2 module) together with the screenshots in `docs/images/`.
+Third-party components (downloaded by `deps.sh`, not included): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

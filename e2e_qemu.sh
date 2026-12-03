@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: BSD-3-Clause
 # e2e_qemu.sh — the whole chain on a real QEMU guest:
-#   guest: lspci sees the card -> blink.py + LED chaser over all 8 LEDs -> GUI/log see the LEDs -> click
+#   guest: lspci sees the card -> the guest cannot reach the host's 127.0.0.1 (10.0.2.2) -> blink.py + LED chaser over all 8 LEDs -> GUI/log see the LEDs -> click
 #   (WebSocket, like the GUI) -> the guest gets INTx (uio_pci_generic) -> second click -> the guest sees the
 #   event through the status register.
 #   ./e2e_qemu.sh OUT_DIR [--profile pcie|m2] [--variant eerie]      (3–10 min under TCG)
@@ -35,6 +35,14 @@ ok() { echo "PASS $*" | tee -a "$RES"; }
 bad() { echo "FAIL $*" | tee -a "$RES"; }
 T0=$SECONDS
 if wait_for "EMU: LSPCI_END" 1500; then ok "guest booted and lspci finished ($((SECONDS - T0)) s)"; else bad "guest did not reach lspci"; fi
+# EMU_NET=user opens the guest's path to the host on purpose: then the probe must get through (proves it works)
+if [ "${EMU_NET:-restrict}" = user ]; then
+    wait_for "EMU: HOST_LOOPBACK_OPEN" 30 && ok "EMU_NET=user: the guest reaches the host GUI through 10.0.2.2 (expected)" \
+        || bad "EMU_NET=user: the guest did not reach 10.0.2.2"
+else
+    wait_for "EMU: HOST_LOOPBACK_BLOCKED" 30 && ok "the guest cannot reach the host's 127.0.0.1 (curl to 10.0.2.2 fails)" \
+        || bad "the guest reached the host's 127.0.0.1 through 10.0.2.2 (or did not test it)"
+fi
 wait_for "EMU: LED_CHASER_OK" 300 && ok "LED chaser over all 8 LEDs in the guest" || bad "LED chaser"
 has "EMU: BLINK_OK" && ok "blink.py in the guest" || bad "blink.py"
 if wait_for "card [0-9a-f:.]+: waiting for a button \(INTx" 180; then
@@ -59,7 +67,8 @@ k = open(sys.argv[2], encoding="utf-8", errors="replace").read().replace("\r", "
 led = [int(x["v"], 16) for x in z if x.get("src") == "guest" and x.get("op") == "wr" and x.get("reg") == "LED"]
 intx = [x for x in z if x.get("op") == "intx"]
 btn = [x for x in z if x.get("op") == "btn"]
-lspci = re.findall(r"^[0-9a-f]{2}:[0-9a-f]{2}\.[0-7] Unassigned class \[ff00\]: .*\[(?:cc00:cc00|1397:4d32)\].*$", k, re.M)
+# a slow guest's getty may print its "NAME login: " prompt in front of the line (getty output, not an echo)
+lspci = re.findall(r"^(?:\S+ login: )?[0-9a-f]{2}:[0-9a-f]{2}\.[0-7] Unassigned class \[ff00\]: .*\[(?:cc00:cc00|1397:4d32)\].*$", k, re.M)
 print(f"INFO log {sys.argv[1]}: {len(z)} records; guest LED writes {len(led)}; values {sorted(set(led))[:12]}")
 print(f"INFO INTx records {len(intx)} (asserted {sum(1 for x in intx if x['v'] == 1)}), clicks {len(btn)}")
 print("INFO lspci: " + (lspci[0].strip() if lspci else "—"))
@@ -83,6 +92,6 @@ print(("PASS" if both("BTN3", "status register") else "FAIL") + " guest: BTN3 pr
 EOF
 FAIL=0
 grep -q '^FAIL' "$RES" && FAIL=1
-[ "$(grep -c '^PASS' "$RES")" -ge 11 ] || FAIL=1
+[ "$(grep -c '^PASS' "$RES")" -ge 12 ] || FAIL=1
 echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES"
 exit $FAIL

@@ -15,6 +15,14 @@ runs
   - `test_card.py` — the real `card.py` process with a test CMP client in place of `card_vfu`: CMP, HTTP API,
     WebSocket GUI channel, log, profile switch, and the security checks (Origin/Host, path traversal,
     input validation, body limit, socket permissions, security headers);
+  - `test_e2e_verdict.py` — the verdict of `e2e_qemu.sh` without QEMU (`E2E_EMU` points it at a stub that replays
+    recorded serial consoles): all steps pass → exit 0; a guest script that died with `Bus error` while the shell
+    echoed the success marker, any single missing step, a marker that is not at the start of a line, a log
+    without LED writes or INTx → exit 1;
+  - `test_guest_bar.py` — `guest/bar.py` reads/writes exactly one 32-bit word, and no guest script touches
+    BAR0 except through it (the arm64 KVM `SIGBUS` rule);
+  - `test_deb_deps.py` — `deps.sh` resolves the libraries QEMU needs that the system lacks (e.g. `libslirp0`
+    on a minimal arm64 Debian);
   - `test_board_from_kicad.py` — KiCad → image mapping and the shipped sprites (needs Pillow, skipped without);
   - `test_gui_browser.py` — the GUI in headless Chromium: LED images follow the register, a mouse click on
     the board becomes `BTN_EVENT`, the profile switch, the live log, no console errors under the CSP

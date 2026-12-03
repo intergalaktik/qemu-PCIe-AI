@@ -11,6 +11,10 @@
  *   - INTx (level): Status.IS = level; it triggers when the level is 1, INTx is not disabled
  *     (Command.INTX_DISABLE) and not masked; after triggering it masks itself (like the kernel's
  *     vfio-pci), and QEMU unmasks it on EOI -> if the level is still 1 it triggers again.
+ *     With KVM, QEMU hands the EOI over as a resample eventfd (SET_IRQS UNMASK + eventfd) that
+ *     libvfio-user does not read, so the unmask never arrives: the mask is therefore also lifted
+ *     when the level drops to 0 (the guest cleared the event) and when the guest clears
+ *     Command.INTX_DISABLE (uio_pci_generic re-enabling INTx after its handler ran).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -58,7 +62,8 @@ static int queue_n;
 
 /* interrupt state */
 static int intx_level;           /* level held by the model */
-static bool intx_masked;         /* masked after triggering, until QEMU unmasks it */
+static bool intx_masked;         /* masked after triggering, until unmasked, the level drops or INTx is re-enabled */
+static bool intx_disabled_seen;  /* last Command.INTX_DISABLE seen by intx_refresh() */
 static int msi_pending;          /* MSI triggers that could not go out yet (MSI not enabled yet) */
 static int irq_mode_sent = -1;
 static uint8_t msi_pos;
@@ -135,6 +140,11 @@ static void intx_refresh(void)
     vfu_pci_config_space_t *cfg = vfu_pci_get_config_space(ctx);
     if (!has_intx) return;
     cfg->hdr.sts.is = intx_level ? 1 : 0;       /* uio_pci_generic reads Status.IS */
+    if (intx_disabled_seen && !cfg->hdr.cmd.id && intx_masked) {
+        intx_masked = false;                    /* INTx re-enabled by the guest: the previous one was handled */
+        debug("INTx re-enabled by the guest");
+    }
+    intx_disabled_seen = cfg->hdr.cmd.id;
     if (msi_enabled()) return;
     if (intx_level && !cfg->hdr.cmd.id && !intx_masked) {
         if (vfu_irq_trigger(ctx, 0) == 0) {
@@ -162,6 +172,7 @@ static void handle_frame(const cmp_t *k)
         if (has_msi && msi_enabled()) { msi_pending++; msi_refresh(); }
     } else {
         intx_level = (k->addr == 1);
+        if (!intx_level) intx_masked = false;   /* the next assertion is a new interrupt (no unmask with KVM) */
         intx_refresh();
     }
 }
@@ -226,7 +237,7 @@ static int reset_cb(vfu_ctx_t *c, vfu_reset_type_t type)
 {
     (void)c;
     debug("reset (%d)", type);
-    intx_level = 0; intx_masked = false; msi_pending = 0; irq_mode_sent = -1;
+    intx_level = 0; intx_masked = false; intx_disabled_seen = false; msi_pending = 0; irq_mode_sent = -1;
     cmp_send(CMP_RESET, 0, type, 0, 0);
     return 0;
 }

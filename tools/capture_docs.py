@@ -283,7 +283,8 @@ def main():
             with open(path, "rb") as f:
                 data = f.read()
             name = re.sub(r"[^a-z0-9]+", "_", os.path.splitext(os.path.basename(path))[0].lower()).strip("_")
-            shoot_terminal(browser, data, title, f"{out}/term_host_{name}.png", rows=max(8, data.count(b"\n") + 2))
+            rows = sum(max(1, -(-len(l) // COLS)) for l in data.decode("utf-8", "replace").split("\n"))  # wrapped
+            shoot_terminal(browser, data, title, f"{out}/term_host_{name}.png", rows=max(8, rows + 1))
         if not profiles[0]:
             browser.close()
             return 0

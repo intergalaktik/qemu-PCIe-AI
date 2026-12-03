@@ -1,9 +1,8 @@
 # 2. Install on Raspberry Pi 5 / Compute Module 5 (arm64)
 
-> **Status:** an earlier version of the emulator was run on a Raspberry Pi CM5 (Raspberry Pi OS trixie):
-> it worked under TCG, and under KVM it exposed the `SIGBUS` problem described below, which this version fixes.
-> This version has **not yet been re-verified on arm64**. The screenshots in these docs were taken on x86_64;
-> the GUI and the guest console look the same on arm64.
+> **Status:** verified on a Raspberry Pi CM5 (2 GB, Debian 13 trixie, arm64) **with KVM**: `./deps.sh` without root,
+> then `./e2e_qemu.sh` for both boards — every check PASS, the guest reaches `lspci` in about 25 s.
+> The screenshots in these docs were taken on x86_64; the GUI and the guest console look the same on arm64.
 
 Raspberry Pi OS trixie ships QEMU 10.0 without the vfio-user client, so `deps.sh` takes **QEMU 11 from
 trixie-backports**, exactly as on x86_64:
@@ -18,8 +17,13 @@ git clone https://github.com/intergalaktik/qemu-PCIe-AI.git && cd qemu-PCIe-AI
 With root instead: `sudo apt install -t trixie-backports qemu-system-arm qemu-efi-aarch64`, then libvfio-user
 as in [Linux option B](01-install-linux.md#option-b--with-root).
 
-- **KVM:** with your user in the `kvm` group the guest runs with `-cpu host` (the earlier test on a CM5 reached
-  `lspci` in the guest in about 45 s).
+- **KVM:** with your user in the `kvm` group the guest runs with `-cpu host` (`EMU_ACCEL=tcg` forces emulation,
+  about 8× slower).
+- **INTx under KVM:** QEMU routes the legacy interrupt through KVM and reports the guest's EOI on an eventfd that
+  libvfio-user does not read. `card_vfu` therefore re-arms INTx when the card drops the line or when the guest
+  re-enables INTx in the Command register, so every button press and release reaches the guest.
+- **Memory:** a 2 GB board has room for the default 1 GB guest only if `/tmp` is not a large tmpfs in use; if
+  the kernel kills QEMU (`Killed` on the console), start with `EMU_MEM=768M`.
 - **UEFI firmware:** `emu.sh` uses `.deps/qemu/usr/share/qemu-efi-aarch64/QEMU_EFI.fd` (from `deps.sh`) or the
   system file `/usr/share/qemu-efi-aarch64/QEMU_EFI.fd`; `EMU_EFI=<file>` overrides both.
 - **Guest examples under KVM:** every register access in `guest/` is a single 32-bit load/store through

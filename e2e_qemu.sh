@@ -7,6 +7,7 @@
 #   ./e2e_qemu.sh OUT_DIR [--profile pcie|m2] [--variant eerie]      (3–10 min under TCG)
 # Exit code 0 = every check PASS. Markers are matched only at the start of a console line, so the text of a
 # failing command echoed by the shell can never count as a pass.
+# E2E_EMU=<program> replaces emu.sh (tests/test_e2e_verdict.py uses a stub that replays recorded consoles).
 set -uo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:?usage: e2e_qemu.sh OUT_DIR [emu.sh options]}; shift
@@ -16,7 +17,7 @@ PORT=${EMU_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.
 K=$OUT/console.txt
 mkdir -p "$OUT/run" && chmod 700 "$OUT/run"
 EMU_RUN=$OUT/run EMU_LOG=$OUT/log EMU_TIMEOUT=${EMU_TIMEOUT:-600} \
-    "$HERE/emu.sh" --demo --gui 127.0.0.1:"$PORT" "$@" </dev/null >"$K" 2>&1 &
+    "${E2E_EMU:-$HERE/emu.sh}" --demo --gui 127.0.0.1:"$PORT" "$@" </dev/null >"$K" 2>&1 &
 EPID=$!
 has() { tr -d '\r' <"$K" | grep -aqE "^$1"; }
 wait_for() {  # wait_for REGEX SECONDS
@@ -68,8 +69,10 @@ print(("PASS" if lspci else "FAIL") + " lspci output in the guest shows the card
 ev = re.findall(r"^EVENT BTN\d \S+ +\([^)]*\)", k, re.M)
 for m in ev:
     print("INFO guest: " + m)
-print(("PASS" if any("BTN2" in m and "INTx" in m for m in ev) else "FAIL") + " guest: BTN2 event arrived by interrupt (INTx)")
-print(("PASS" if any("BTN3" in m and "status register" in m for m in ev) else "FAIL") + " guest: BTN3 event through the status register")
+def both(btn, how):  # press and release, both reported through the expected path
+    return all(any(m.startswith(f"EVENT {btn} {e}") and how in m for m in ev) for e in ("pressed", "released"))
+print(("PASS" if both("BTN2", "INTx") else "FAIL") + " guest: BTN2 press + release arrived by interrupt (INTx)")
+print(("PASS" if both("BTN3", "status register") else "FAIL") + " guest: BTN3 press + release through the status register")
 EOF
 FAIL=0
 grep -q '^FAIL' "$RES" && FAIL=1

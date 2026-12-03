@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: BSD-3-Clause
+"""e2e_qemu.sh must report FAIL (exit 1) whenever any step fails, and PASS only when all of them pass.
+
+No QEMU: E2E_EMU points e2e_qemu.sh at a stub that prints a recorded serial console and writes a card log,
+so the verdict logic is tested against consoles from real failures (e.g. a guest script that died with
+"Bus error" while bash echoed its source, which contains the success marker).
+  python3 -m unittest -v tests.test_e2e_verdict"""
+import json, os, subprocess, sys, tempfile, textwrap, unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+STUB = textwrap.dedent("""\
+    #!/usr/bin/env python3
+    import os, shutil, sys
+    d = os.environ["E2E_STUB_DIR"]
+    os.makedirs(os.environ["EMU_LOG"], exist_ok=True)
+    shutil.copy(os.path.join(d, "card.jsonl"), os.path.join(os.environ["EMU_LOG"], "card-stub.jsonl"))
+    sys.stdout.write(open(os.path.join(d, "console.txt")).read())
+    """)
+
+GOOD_CONSOLE = """\
+EMU: GUEST Linux 6.12.0 x86_64
+EMU: LSPCI_BEGIN
+01:00.0 Unassigned class [ff00]: Device [cc00:cc00] (rev 01)
+EMU: LSPCI_END
+EMU: LED_CHASER_OK IO_ID=0x494f0001
+EMU: BLINK_OK
+EMU: WAIT_BUTTON_IRQ
+card 0000:01:00.0: waiting for a button (INTx /dev/uio0)
+EVENT BTN2 pressed   (INTx #1, t=1.331 s, BTN_STATE=0x2)
+EVENT BTN2 released  (INTx #2, t=2.645 s, BTN_STATE=0x0)
+EMU: BUTTON_IRQ_OK
+EMU: WAIT_BUTTON_POLL
+card 0000:01:00.0: waiting for a button (poll BTN_EVENT)
+EVENT BTN3 pressed   (status register, t=1.540 s, BTN_STATE=0x4)
+EVENT BTN3 released  (status register, t=2.050 s, BTN_STATE=0x0)
+EMU: BUTTON_POLL_OK
+EMU: DEMO_END
+"""
+
+# what the CM5 KVM run printed (QA): every BAR0 store died with SIGBUS, bash echoed the failing lines,
+# and the kernel's enumeration message contains the ID without any lspci output
+BUS_ERROR_CONSOLE = """\
+EMU: GUEST Linux 6.12.0 aarch64
+EMU: LSPCI_BEGIN
+[    1.234567] pci 0000:01:00.0: [cc00:cc00] type 00 class 0xff0000 PCIe Endpoint
+EMU: LSPCI_END
+/opt/emu/guest_demo.sh: line 14:   812 Bus error   python3 led_chaser.py --final 0xA5 && echo "EMU: LED_CHASER_OK"
+/opt/emu/guest_demo.sh: line 13:   811 Bus error   python3 blink.py --hz 5 --count 5 && echo "EMU: BLINK_OK"
+EMU: WAIT_BUTTON_IRQ
++ echo "EMU: BUTTON_IRQ_OK"
+EMU: DEMO_END
+"""
+
+
+def log(led_values=(1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0x01, 0x03, 0xFF, 0xA5), intx=True):
+    z = [{"t": i, "src": "guest", "op": "wr", "bar": 0, "off": "0x100", "size": 4, "v": hex(v), "reg": "LED"}
+         for i, v in enumerate(led_values)]
+    z += [{"t": 50, "src": "gui", "op": "btn", "i": 1, "btn": "BTN2", "v": 1}]
+    if intx:
+        z += [{"t": 51, "src": "card", "op": "intx", "v": 1}, {"t": 52, "src": "card", "op": "intx", "v": 0}]
+    return "".join(json.dumps(x) + "\n" for x in z)
+
+
+class TestE2eVerdict(unittest.TestCase):
+    def run_e2e(self, console, card_log):
+        with tempfile.TemporaryDirectory() as tmp:
+            stub_dir = os.path.join(tmp, "stub")
+            os.makedirs(stub_dir)
+            with open(os.path.join(stub_dir, "console.txt"), "w") as f:
+                f.write(console)
+            with open(os.path.join(stub_dir, "card.jsonl"), "w") as f:
+                f.write(card_log)
+            stub = os.path.join(stub_dir, "emu_stub.py")
+            with open(stub, "w") as f:
+                f.write(STUB)
+            os.chmod(stub, 0o700)
+            env = dict(os.environ, E2E_EMU=stub, E2E_STUB_DIR=stub_dir, EMU_PORT="9")   # port 9: clicks fail fast
+            p = subprocess.run([os.path.join(ROOT, "e2e_qemu.sh"), os.path.join(tmp, "out")], env=env,
+                               capture_output=True, text=True, timeout=120)
+            with open(os.path.join(tmp, "out", "e2e_result.txt")) as f:
+                return p.returncode, f.read(), p.stdout
+
+    def assertFails(self, console, card_log=None, why=""):
+        rc, res, out = self.run_e2e(console, card_log if card_log is not None else log())
+        self.assertEqual(rc, 1, f"{why}: e2e must fail\n{res}")
+        self.assertIn("e2e: FAIL", out)
+        self.assertRegex(res, r"(?m)^FAIL ", why)
+        return res
+
+    def test_all_steps_pass(self):
+        rc, res, out = self.run_e2e(GOOD_CONSOLE, log())
+        self.assertEqual(rc, 0, res)
+        self.assertNotRegex(res, r"(?m)^FAIL ")
+        self.assertIn("e2e: PASS", out)
+
+    def test_bus_error_echo_is_not_a_pass(self):
+        res = self.assertFails(BUS_ERROR_CONSOLE, log(led_values=(), intx=False), "QA G4 console")
+        for step in ("FAIL LED chaser", "FAIL blink.py", "FAIL the INTx event did not arrive",
+                     "FAIL lspci output in the guest shows the card"):
+            self.assertIn(step, res)
+        self.assertNotIn("PASS LED chaser", res)
+        self.assertNotIn("PASS click BTN2", res)
+
+    def test_any_missing_step_fails(self):
+        for line in ("EMU: LSPCI_END", "EMU: LED_CHASER_OK", "EMU: BLINK_OK", "EMU: BUTTON_IRQ_OK",
+                     "EMU: BUTTON_POLL_OK", "01:00.0 Unassigned class", "EVENT BTN2 pressed", "EVENT BTN3 pressed"):
+            with self.subTest(missing=line):
+                console = "".join(l + "\n" for l in GOOD_CONSOLE.splitlines() if not l.startswith(line))
+                self.assertFails(console, why=f"without '{line}'")
+
+    def test_indented_marker_is_not_a_pass(self):
+        self.assertFails(GOOD_CONSOLE.replace("EMU: BLINK_OK", "  echo EMU: BLINK_OK"), why="marker not at line start")
+
+    def test_log_checks_fail(self):
+        self.assertFails(GOOD_CONSOLE, log(led_values=(1, 0) * 6), "no 0xFF pattern in the log")
+        self.assertFails(GOOD_CONSOLE, log(intx=False), "no INTx in the log")
+        self.assertFails(GOOD_CONSOLE, "", "empty log")
+
+
+if __name__ == "__main__":
+    unittest.main()

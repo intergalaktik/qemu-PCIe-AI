@@ -18,7 +18,7 @@ mark "LSPCI_BEGIN"
 lspci -nn -d cc00: ; lspci -nn -d 1397:
 lspci -vv -d cc00: 2>/dev/null | sed -n '1,40p'; lspci -vv -d 1397: 2>/dev/null | sed -n '1,40p'
 mark LSPCI_END
-python3 blink.py --hz 5 --count 5 && mark BLINK_OK
+python3 blink.py --hz 5 --count 5 --verify && mark BLINK_OK
 python3 led_chaser.py
 mark WAIT_BUTTON_IRQ
 python3 button_event.py --mode irq --count 2 --timeout "$T" && mark BUTTON_IRQ_OK

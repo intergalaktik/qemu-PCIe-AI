@@ -54,9 +54,13 @@ EMU: DEMO_END
 """
 
 
-def log(led_values=(1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0x01, 0x03, 0xFF, 0xA5), intx=True):
-    z = [{"t": i, "src": "guest", "op": "wr", "bar": 0, "off": "0x100", "size": 4, "v": hex(v), "reg": "LED"}
-         for i, v in enumerate(led_values)]
+BLINK = (1, 0) * 5 + (0,)                  # guest_demo.sh: blink.py --hz 5 --count 5
+CHASER = (0x01, 0x03, 0x07, 0x0F, 0x1F, 0x3F, 0x7F, 0xFF, 0xA5, 0x5A, 0x00, 0xA5)
+
+
+def log(led_values=BLINK + CHASER, intx=True, dt=0.1):
+    z = [{"t": round(i * dt, 6), "src": "guest", "op": "wr", "bar": 0, "off": "0x100", "size": 4, "v": hex(v),
+          "reg": "LED"} for i, v in enumerate(led_values)]
     z += [{"t": 50, "src": "gui", "op": "btn", "i": 1, "btn": "BTN2", "v": 1}]
     if intx:
         z += [{"t": 51, "src": "card", "op": "intx", "v": 1}, {"t": 52, "src": "card", "op": "intx", "v": 0}]
@@ -117,6 +121,19 @@ class TestE2eVerdict(unittest.TestCase):
         self.assertFails(GOOD_CONSOLE, log(led_values=(1, 0) * 6), "no 0xFF pattern in the log")
         self.assertFails(GOOD_CONSOLE, log(intx=False), "no INTx in the log")
         self.assertFails(GOOD_CONSOLE, "", "empty log")
+
+    def test_blink_sequence_in_the_log(self):
+        """The log must hold blink.py's exact writes (1,0 x5, then 0) 0.1 s apart — not just 'some LED writes'."""
+        for why, values, dt in (("on/off swapped", (0, 1) * 5 + (0,) + CHASER, 0.1),
+                                ("one blink short", (1, 0) * 4 + (0,) + CHASER, 0.1),
+                                ("no final off", (1, 0) * 5 + CHASER[:-1], 0.1),
+                                ("too fast (5 ms edges)", BLINK + CHASER, 0.005),
+                                ("too slow (1 s edges)", BLINK + CHASER, 1.0)):
+            with self.subTest(why):
+                res = self.assertFails(GOOD_CONSOLE, log(led_values=values, dt=dt), why)
+                self.assertRegex(res, r"(?m)^FAIL log: blink.py sequence")
+        rc, res, _ = self.run_e2e(GOOD_CONSOLE, log())
+        self.assertRegex(res, r"(?m)^PASS log: blink.py sequence 1,0 x5 \+ 0 at 5 Hz \(1.000 s")
 
 
 if __name__ == "__main__":

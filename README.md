@@ -56,6 +56,7 @@ python3 button_event.py --mode poll      # the same through the status register
 | The log | [docs/09-log.md](docs/09-log.md) |
 | Adding a new card | [docs/10-new-card.md](docs/10-new-card.md) |
 | Tests (`make test`, end-to-end with QEMU) | [docs/11-testing.md](docs/11-testing.md) |
+| How to unit-test a blinker (test pyramid, fake BAR, mutation check) | [docs/how-to-unit-test-a-blinker.md](docs/how-to-unit-test-a-blinker.md) |
 | Architecture and the CMP protocol | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Register map (generated) | [docs/REGISTER_MAP.md](docs/REGISTER_MAP.md) |
 

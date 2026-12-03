@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # make test      unit tests + browser tests (Playwright tests are skipped when Playwright is not installed)
+#                + the mutation check of the blink.py tests
 # make check     profile/map validation, register map up to date, shell syntax
 # make deps      QEMU + libvfio-user + guest image into .deps/ (no root, ~1 min + download)
 # make e2e       full chain with a QEMU guest for both profiles (needs `make deps`; 3–10 min each under TCG)
@@ -8,11 +9,14 @@
 PYTHON ?= python3
 OUT ?= out
 
-.PHONY: test check unit deps vfu e2e e2e-pcie e2e-m2 docs screenshots clean
-test: check unit
+.PHONY: test check unit mutation deps vfu e2e e2e-pcie e2e-m2 docs screenshots clean
+test: check unit mutation
 
 unit:
 	$(PYTHON) -m unittest discover -s tests -v
+
+mutation:
+	$(PYTHON) tools/mutate_blink.py
 
 check:
 	$(PYTHON) card_desc.py check profiles/*/profile.json

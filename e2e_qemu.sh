@@ -64,6 +64,13 @@ print(f"INFO log {sys.argv[1]}: {len(z)} records; guest LED writes {len(led)}; v
 print(f"INFO INTx records {len(intx)} (asserted {sum(1 for x in intx if x['v'] == 1)}), clicks {len(btn)}")
 print("INFO lspci: " + (lspci[0].strip() if lspci else "—"))
 print(("PASS" if len(led) >= 10 and 0xFF in led else "FAIL") + " log: blink (>= 10 LED writes) and the 0xFF pattern")
+# guest_demo.sh: blink.py --hz 5 --count 5 -> exactly 1,0 x5 then the final 0, edges 0.1 s apart (1.0 s in total)
+BLINK = [1, 0] * 5 + [0]
+lt = [x["t"] for x in z if x.get("src") == "guest" and x.get("op") == "wr" and x.get("reg") == "LED"]
+at = next((i for i in range(len(led) - len(BLINK) + 1) if led[i:i + len(BLINK)] == BLINK), None)
+span = lt[at + len(BLINK) - 1] - lt[at] if at is not None else 0
+print(("PASS" if at is not None and 0.9 <= span <= 3.0 else "FAIL")
+      + f" log: blink.py sequence 1,0 x5 + 0 at 5 Hz ({'not found' if at is None else f'{span:.3f} s'}, 0.9..3.0 s)")
 print(("PASS" if any(x["v"] == 1 for x in intx) else "FAIL") + " log: INTx asserted on click")
 print(("PASS" if lspci else "FAIL") + " lspci output in the guest shows the card")
 ev = re.findall(r"^EVENT BTN\d \S+ +\([^)]*\)", k, re.M)
@@ -76,6 +83,6 @@ print(("PASS" if both("BTN3", "status register") else "FAIL") + " guest: BTN3 pr
 EOF
 FAIL=0
 grep -q '^FAIL' "$RES" && FAIL=1
-[ "$(grep -c '^PASS' "$RES")" -ge 10 ] || FAIL=1
+[ "$(grep -c '^PASS' "$RES")" -ge 11 ] || FAIL=1
 echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES"
 exit $FAIL

@@ -10,7 +10,7 @@ pyte VT100 emulator and drawn as a terminal window.
 
   pip install playwright pyte && python3 -m playwright install chromium
   python3 tools/capture_docs.py --out docs/images [--profiles pcie,m2] [--host-log 'TITLE=FILE' ...]
-  python3 tools/capture_docs.py --profiles '' --host-log 'host terminal — make test=test.log'   # host logs only
+  python3 tools/capture_docs.py --profiles '' --host-log 'host terminal — make test=test.log'   # no QEMU guest
 Needs ./deps.sh to have run (QEMU, card_vfu, guest image). Takes 5–15 minutes under TCG."""
 import argparse, html, json, os, re, secrets, socket, subprocess, sys, tempfile, threading, time
 
@@ -259,6 +259,29 @@ def session(browser, con, port, out, profile, password, start):
     return page
 
 
+def blink_card_process(browser, out):
+    """docs/how-to-unit-test-a-blinker.md, layer 3: blink() drives card.py over its CMP socket (no QEMU)."""
+    sys.path[:0] = [ROOT, os.path.join(ROOT, "tests"), os.path.join(ROOT, "guest")]
+    import blink, cmproto
+    from test_blink import CmpBar
+    from test_card import Running
+    k = Running("--profile", "pcie")
+    try:
+        c = cmproto.Client(k.cmp_sock, 0xCC00CC00)
+        page = browser.new_page(viewport={"width": 1500, "height": 1060})
+        page.goto(k.url("/"))
+        time.sleep(1)
+        blink.blink(CmpBar(c), hz=5, count=3, verify=True)
+        c.write(blink.LED_REG, 1)                       # LED0 lit for the picture
+        c.read(blink.LED_REG)
+        time.sleep(0.8)
+        shoot(page, f"{out}/gui_pcie_blink_unit_layer3.png")
+        page.close()
+        c.close()
+    finally:
+        k.close()
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(ROOT, "docs/images"))
@@ -285,6 +308,7 @@ def main():
             name = re.sub(r"[^a-z0-9]+", "_", os.path.splitext(os.path.basename(path))[0].lower()).strip("_")
             rows = sum(max(1, -(-len(l) // COLS)) for l in data.decode("utf-8", "replace").split("\n"))  # wrapped
             shoot_terminal(browser, data, title, f"{out}/term_host_{name}.png", rows=max(8, rows + 1))
+        blink_card_process(browser, out)
         if not profiles[0]:
             browser.close()
             return 0

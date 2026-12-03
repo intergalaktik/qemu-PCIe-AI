@@ -19,6 +19,10 @@ runs
     recorded serial consoles): all steps pass → exit 0; a guest script that died with `Bus error` while the shell
     echoed the success marker, any single missing step, a marker that is not at the start of a line, a log
     without LED writes or INTx → exit 1;
+  - `test_blink.py` — `guest/blink.py` with a fake BAR and a fake clock (exact write sequence, spacing, count,
+    limits, invalid arguments, Ctrl+C leaves the LED off, read-back), then the same function against the
+    register model on every profile/level and against the running `card.py` — see
+    [How to unit-test a blinker](how-to-unit-test-a-blinker.md);
   - `test_guest_bar.py` — `guest/bar.py` reads/writes exactly one 32-bit word, and no guest script touches
     BAR0 except through it (the arm64 KVM `SIGBUS` rule);
   - `test_deb_deps.py` — `deps.sh` resolves the libraries QEMU needs that the system lacks (e.g. `libslirp0`
@@ -27,6 +31,9 @@ runs
   - `test_gui_browser.py` — the GUI in headless Chromium: LED images follow the register, a mouse click on
     the board becomes `BTN_EVENT`, the profile switch, the live log, no console errors under the CSP
     (needs Playwright, skipped without).
+
+`make test` also runs `tools/mutate_blink.py`: 14 deliberately broken copies of `blink.py` (wrong order,
+half period, count, no final off, …) — each one must make `test_blink.py` fail.
 
 ![make test](images/term_host_make_test.png)
 
@@ -49,8 +56,9 @@ make e2e                                     # or: ./e2e_qemu.sh OUT --profile m
 
 `e2e_qemu.sh` starts `emu.sh --demo`; the guest runs `guest_demo.sh` on the serial console, the script clicks
 the buttons through the GUI's WebSocket and checks the console and the JSONL log: `lspci` shows the card,
-`blink.py` and the LED chaser write the LED register, BTN2 arrives in the guest as INTx and BTN3 through the
-status register. It passes only with 10 `PASS` lines and no `FAIL`; console markers are matched at the start
+`blink.py --verify` and the LED chaser write the LED register (the log must hold blink.py's exact `1,0 ×5, 0`
+sequence spanning 0.9–3.0 s), BTN2 arrives in the guest as INTx and BTN3 through the
+status register. It passes only with 11 `PASS` lines and no `FAIL`; console markers are matched at the start
 of a line only. Takes 3–10 minutes under TCG.
 
 ![e2e_qemu.sh result](images/term_host_e2e.png)

@@ -31,6 +31,8 @@ class Bar:
     def wr(self, off, v):
         self.regs[off >> 2] = v & 0xFFFFFFFF
 
+    read32, write32 = rd, wr        # the interface blink.py's logic is written against (tests use a fake)
+
     def close(self):
         del self.regs
         self.mm.close()

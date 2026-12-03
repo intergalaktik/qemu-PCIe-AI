@@ -71,7 +71,7 @@ if [ -z "${QEMU:-}" ]; then
 fi
 if [ "$NO_QEMU" = 0 ]; then
     [ -n "$QEMU" ] && [ -x "$QEMU" ] || { echo "emu.sh: qemu-system-$ARCH not found (docs/01-install-linux.md: QEMU >= 10.1.1)" >&2; exit 1; }
-    "$QEMU" ${QEMU_L:+-L "$QEMU_L"} -device help 2>/dev/null | grep -q '"vfio-user-pci"' \
+    "$QEMU" ${QEMU_L:+-L "$QEMU_L"} -device vfio-user-pci,help 2>&1 | grep -q '^vfio-user-pci options' \
         || { echo "emu.sh: $QEMU has no vfio-user-pci (needs QEMU >= 10.1.1 on a Linux host)" >&2; exit 1; }
     [ -x "$HERE/vfu/card_vfu" ] || EMU_DEPS=$DEPS "$HERE/vfu/build.sh"
     if [ -z "$IMAGE" ]; then

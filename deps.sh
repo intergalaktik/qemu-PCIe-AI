@@ -72,6 +72,13 @@ python3 "$HERE/tools/deb_deps.py" --index bpo=Packages.bpo --index main=Packages
     "$QS" qemu-system-common qemu-system-data seabios ipxe-qemu qemu-efi-aarch64 >packages.txt
 # build dependencies of libvfio-user (headers + .pc files, also when the runtime library is installed)
 for p in libjson-c-dev libjson-c5 libcmocka-dev libcmocka0; do grep -q " $p\$" packages.txt || echo "main $p" >>packages.txt; done
+# QEMU's loadable modules (ui-*, audio-*, hw-display-*-gl, block-*) from the SAME build, without their libraries:
+# QEMU looks for a module in QEMU_MODULE_DIR first and falls back to /usr/lib/<arch>/qemu, so a module missing
+# here would be taken from a distro QEMU installed on this machine (another version: undefined symbol, abort)
+for p in qemu-system-gui qemu-system-modules-opengl qemu-system-modules-spice qemu-block-extra; do
+    v=$(awk -v P="$p" '$1=="Package:"{x=($2==P)} x&&$1=="Version:"{print $2;exit}' Packages.bpo)
+    [ "$v" = "$QV" ] && ! grep -q " $p\$" packages.txt && echo "bpo $p" >>packages.txt
+done
 echo "deps.sh: unpacking $(wc -l <packages.txt) packages (QEMU $QV)"
 while read -r ix p; do fetch "$ix" "$p"; done <packages.txt
 ( cd "$D/qemu/usr/share/qemu" && for f in ../seabios/* ../ipxe/qemu/*; do [ -e "$(basename "$f")" ] || ln -s "$f" .; done ) 2>/dev/null || true
@@ -84,7 +91,9 @@ export LD_LIBRARY_PATH=$D/qemu/usr/lib/$ML
 export QEMU_MODULE_DIR=$D/qemu/usr/lib/$ML/qemu
 Q=$D/qemu/usr/bin/qemu-system-$QA
 if ldd "$Q" | grep 'not found'; then echo "deps.sh: QEMU is missing the libraries above" >&2; exit 1; fi
-"$Q" -L "$D/qemu/usr/share/qemu" -device help | grep -q vfio-user-pci
+# vfio-user-pci,help (not -device help, which loads every module)
+"$Q" -L "$D/qemu/usr/share/qemu" -device vfio-user-pci,help 2>&1 | grep -q "^vfio-user-pci options" \
+    || { echo "deps.sh: $Q has no vfio-user-pci" >&2; exit 1; }
 echo "deps.sh: $("$Q" --version | head -1), vfio-user-pci OK"
 
 # libvfio-user (pinned commit; meson and ninja pinned in a private venv)

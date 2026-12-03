@@ -62,6 +62,8 @@ if [ -z "${QEMU:-}" ]; then
     if [ -x "$DEPS/qemu/usr/bin/qemu-system-$ARCH" ]; then
         QEMU=$DEPS/qemu/usr/bin/qemu-system-$ARCH
         export LD_LIBRARY_PATH=$DEPS/qemu/usr/lib/$(uname -m)-linux-gnu${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}
+        # modules from the same build; otherwise an installed system QEMU's /usr/lib/<arch>/qemu/*.so get loaded and abort
+        export QEMU_MODULE_DIR=$DEPS/qemu/usr/lib/$(uname -m)-linux-gnu/qemu
         QEMU_L=${QEMU_L:-$DEPS/qemu/usr/share/qemu}
     else
         QEMU=$(command -v "qemu-system-$ARCH" || true)

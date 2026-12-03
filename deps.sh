@@ -80,6 +80,8 @@ for f in "$PC"/json-c.pc "$PC"/cmocka.pc; do
     sed -i -e "s#^prefix=.*#prefix=$D/qemu/usr#" -e "s#=/usr/include#=$D/qemu/usr/include#" -e "s#=/usr/lib#=$D/qemu/usr/lib#" "$f"
 done
 export LD_LIBRARY_PATH=$D/qemu/usr/lib/$ML
+# load modules (ui-*, audio-*, chardev-*) from this build, not from a QEMU already installed in /usr/lib
+export QEMU_MODULE_DIR=$D/qemu/usr/lib/$ML/qemu
 Q=$D/qemu/usr/bin/qemu-system-$QA
 if ldd "$Q" | grep 'not found'; then echo "deps.sh: QEMU is missing the libraries above" >&2; exit 1; fi
 "$Q" -L "$D/qemu/usr/share/qemu" -device help | grep -q vfio-user-pci

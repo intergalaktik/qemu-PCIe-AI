@@ -60,6 +60,7 @@ python3 button_event.py --mode poll      # the same through the status register
 | How to unit-test a blinker (test pyramid, fake BAR, mutation check) | [docs/how-to-unit-test-a-blinker.md](docs/how-to-unit-test-a-blinker.md) |
 | Architecture and the CMP protocol | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Register map (generated) | [docs/REGISTER_MAP.md](docs/REGISTER_MAP.md) |
+| Phase 2 plan: the card's own RTL (Verilator) behind the emulator | [docs/ADR-EMU-0002-rtl-backend.md](docs/ADR-EMU-0002-rtl-backend.md) |
 
 Every screenshot in `docs/images/` was taken from the running emulator by
 [`tools/capture_docs.py`](tools/capture_docs.py) (`make screenshots`).

@@ -68,9 +68,19 @@ def log(led_values=BLINK + CHASER, intx=True, dt=0.1):
     return "".join(json.dumps(x) + "\n" for x in z)
 
 
+def short_tmp():
+    """A temporary directory for OUT_DIR whose run/card.sock stays under e2e_qemu.sh's socket limit (100 bytes)
+    even when $TMPDIR is long: otherwise e2e stops at that check (exit 2) before the verdict these tests are about.
+    Only sockets and logs go there (/tmp may be noexec); the stub stays in $TMPDIR."""
+    base = tempfile.gettempdir()
+    if len(base) + len("/tmpXXXXXXXX/out/run/card.sock") > 100 and os.path.isdir("/tmp"):
+        base = "/tmp"
+    return tempfile.TemporaryDirectory(dir=base)
+
+
 class TestE2eVerdict(unittest.TestCase):
     def run_e2e(self, console, card_log):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory() as tmp, short_tmp() as out_base:
             stub_dir = os.path.join(tmp, "stub")
             os.makedirs(stub_dir)
             with open(os.path.join(stub_dir, "console.txt"), "w") as f:
@@ -83,9 +93,9 @@ class TestE2eVerdict(unittest.TestCase):
             os.chmod(stub, 0o700)
             env = dict(os.environ, E2E_EMU=stub, E2E_STUB_DIR=stub_dir, EMU_PORT="9")   # port 9: clicks fail fast
             env.pop("EMU_NET", None)
-            p = subprocess.run([os.path.join(ROOT, "e2e_qemu.sh"), os.path.join(tmp, "out")], env=env,
+            p = subprocess.run([os.path.join(ROOT, "e2e_qemu.sh"), os.path.join(out_base, "out")], env=env,
                                capture_output=True, text=True, timeout=120)
-            with open(os.path.join(tmp, "out", "e2e_result.txt")) as f:
+            with open(os.path.join(out_base, "out", "e2e_result.txt")) as f:
                 return p.returncode, f.read(), p.stdout
 
     def assertFails(self, console, card_log=None, why=""):

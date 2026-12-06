@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: BSD-3-Clause
 # make test      unit tests + browser tests (Playwright tests are skipped when Playwright is not installed)
-#                + the mutation check of the blink.py tests
+#                + the mutation checks of the blink.py tests and of the generated card_io.sv (RTL backend;
+#                skipped without Verilator)
+# make rtl       generate rtl/card_io/card_io.sv from the map and build the Verilator RTL backend (ADR-EMU-0002)
 # make check     profile/map validation, register map up to date, shell syntax
 # make deps      QEMU + libvfio-user + guest image into .deps/ (no root, ~1 min + download)
 # make e2e       full chain with a QEMU guest for both profiles (needs `make deps`; 3–10 min each under TCG)
@@ -9,7 +11,7 @@
 PYTHON ?= python3
 OUT ?= out
 
-.PHONY: test check unit mutation deps vfu e2e e2e-pcie e2e-m2 docs screenshots clean
+.PHONY: test check unit mutation rtl deps vfu e2e e2e-pcie e2e-m2 docs screenshots clean
 test: check unit mutation
 
 unit:
@@ -17,11 +19,18 @@ unit:
 
 mutation:
 	$(PYTHON) tools/mutate_blink.py
+	@if $(MAKE) -s -C rtl/card_io >/dev/null 2>&1; then $(PYTHON) tools/mutate_card_io.py; \
+	    else echo "mutation (card_io.sv): skipped, Verilator not available"; fi
+
+rtl:
+	$(PYTHON) tools/gen_card_io.py
+	$(MAKE) -C rtl/card_io all lint
 
 check:
 	$(PYTHON) card_desc.py check profiles/*/profile.json
 	$(PYTHON) card_desc.py check profiles/ulx5m-m2/profile.json --variant eerie
 	$(PYTHON) card_desc.py map profiles/*/profile.json | diff -u docs/REGISTER_MAP.md -
+	$(PYTHON) tools/gen_card_io.py --check
 	bash -n emu.sh && bash -n deps.sh && bash -n e2e_qemu.sh && bash -n vfu/build.sh && bash -n guest/guest_demo.sh
 
 deps:
@@ -46,3 +55,4 @@ screenshots:
 
 clean:
 	rm -rf $(OUT) logs vfu/card_vfu
+	$(MAKE) -C rtl/card_io clean

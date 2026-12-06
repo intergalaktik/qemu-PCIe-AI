@@ -47,6 +47,14 @@ make test
 
 GitHub Actions runs `make test` on every push (`.github/workflows/test.yml`).
 
+### RTL backend (`tests/test_rtl_backend.py`, `tools/mutate_card_io.py`)
+
+With Verilator installed, `make test` also runs the scripted session `tests/sessions/s1.jsonl` through `card.py`
+on the Python model and on the generated `card_io.sv` under Verilator, for every level, and requires
+`tests/log_diff.py` to find no difference; `tools/mutate_card_io.py` then builds 4 broken copies of `card_io.sv`
+(W1C as RW, MSI for every bit, a counter that skips writes, byte enables ignored) and requires each to change the
+log. Without Verilator these tests are skipped. `make check` fails if `card_io.sv` is not what the map generates.
+
 ## `make e2e` — the whole chain with a QEMU guest
 
 ```sh

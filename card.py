@@ -3,12 +3,14 @@
 """card — PCIe card emulator for ulx5-PCIe-1x / ULX5M-M2.
 
 One process (Python standard library only, Python >= 3.11):
-  * the Model from card_desc.py (profile + register map) answers like the real card;
+  * the Model from card_desc.py (profile + register map) answers like the real card — or, with --backend rtl,
+    the card's own RTL (generated card_io.sv under Verilator, rtl_backend.py, ADR-EMU-0002);
   * a CMP server (unix socket) for card_vfu (vfio-user -> QEMU) or a test client;
   * an HTTP + WebSocket GUI: board image, 8 LEDs follow the register, button click -> event;
   * a JSONL log of every access and event.
 
   python3 card.py --profile pcie|m2 [--variant eerie] [--level target|led_only|led_blink]
+                  [--backend model|rtl] [--rtl-time step|real]
                   [--run DIR] [--gui 127.0.0.1:8765] [--gui-host NAME] [--log logs/] [--log-max-mb 100]
                   [--http-timeout 10] [--max-conn 32] [--no-vfu]
 
@@ -95,7 +97,13 @@ class Card:
             os.makedirs(a.log, exist_ok=True)
         name = f"card-{self.profile_id}-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
         self.log = Log(os.path.join(a.log, name) if a.log else None, self._log_gui, int(a.log_max_mb * 1024 * 1024))
-        self.model = cd.Model(self.desc, level=a.level, on_event=self._event, log=self.log)
+        if a.backend == "rtl":
+            import rtl_backend
+            witness = os.path.join(a.log, "rtl-" + name[len("card-"):]) if a.log else None   # what the RTL saw
+            self.model = rtl_backend.RtlBackend(self.desc, level=a.level, on_event=self._event, log=self.log,
+                                                time_mode=a.rtl_time, witness_log=witness)
+        else:
+            self.model = cd.Model(self.desc, level=a.level, on_event=self._event, log=self.log)
         self.model.set_link(False)
         self.level = self.model.level
         lvl = self.desc["maps"][0].get("levels", {}).get(self.level, {})
@@ -424,9 +432,9 @@ class Card:
         port = http_srv.sockets[0].getsockname()[1]
         with open(os.path.join(run, "gui.port"), "w") as f:
             f.write(f"{port}\n")
-        self.log.add(self.t0, src="card", op="start", v=self.profile_id, reg=self.level)
-        print(f"card: {self.p['name']} ({self.profile_id}, {self.vid:04x}:{self.did:04x}, level {self.level})",
-              flush=True)
+        self.log.add(self.t0, src="card", op="start", v=self.profile_id, reg=self.level, backend=self.a.backend)
+        print(f"card: {self.p['name']} ({self.profile_id}, {self.vid:04x}:{self.did:04x}, level {self.level}, "
+              f"backend {self.a.backend}{' ' + self.a.rtl_time if self.a.backend == 'rtl' else ''})", flush=True)
         print(f"card: GUI http://{host}:{port}/   CMP {cmp_sock}", flush=True)
         print(f"card: log {self.log.path}", flush=True)
         if host in WILDCARD:
@@ -448,6 +456,8 @@ class Card:
         cmp_srv.close()
         http_srv.close()
         self.log.add(self.t0, src="card", op="stop", v=self.exit_code)
+        if hasattr(self.model, "close"):
+            self.model.close()
         return self.exit_code
 
 
@@ -501,6 +511,11 @@ def parse_args(argv=None):
     p.add_argument("--profile-file", help="path to your own profile.json (a new card); replaces --profile")
     p.add_argument("--variant")
     p.add_argument("--level", choices=["target", "led_only", "led_blink"])
+    p.add_argument("--backend", "--pozadina", choices=["model", "rtl"], default="model",
+                   help="model = card_desc.Model (Python); rtl = the generated card_io.sv under Verilator (rtl/card_io)")
+    p.add_argument("--rtl-time", choices=["step", "real"], default="real",
+                   help="RTL clock: real = runs with wall time (BLINK blinks); step = only while a request is handled "
+                        "(deterministic, for log comparisons)")
     p.add_argument("--run", help="socket directory (default: a new private mkdtemp)")
     p.add_argument("--gui", default="127.0.0.1:8765", help="HOST:PORT (port 0 = any free port)")
     p.add_argument("--gui-host", action="append",
@@ -532,6 +547,9 @@ def main(argv=None):
         k = Card(a)
     except (cd.DescError, OSError, ValueError, KeyError) as e:
         print(f"card: invalid profile:\n{e}", file=sys.stderr)
+        return 2
+    except RuntimeError as e:                    # rtl_backend.RtlError: no Verilator build, wrong profile for RTL
+        print(f"card: RTL backend: {e}", file=sys.stderr)
         return 2
     return asyncio.run(k.run())
 

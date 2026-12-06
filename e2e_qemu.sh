@@ -59,7 +59,7 @@ python3 "$HERE/gui_click.py" --port "$PORT" --state >"$OUT/state_end.json" 2>/de
 wait_for "EMU: DEMO_END" 60 || true
 for _ in $(seq 60); do kill -0 $EPID 2>/dev/null || break; sleep 2; done
 kill $EPID 2>/dev/null; wait $EPID 2>/dev/null
-LOG=$(ls -t "$OUT"/log/*.jsonl 2>/dev/null | head -1)
+LOG=$(ls -t "$OUT"/log/card-*.jsonl 2>/dev/null | head -1)   # not rtl-*.jsonl (RTL backend witness)
 python3 - "${LOG:-/dev/null}" "$K" >>"$RES" <<'EOF'
 import json, re, sys
 z = [json.loads(r) for r in open(sys.argv[1], encoding="utf-8")]

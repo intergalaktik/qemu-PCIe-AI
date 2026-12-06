@@ -7,6 +7,10 @@ See docs/ARCHITECTURE.md for the message flow."""
 import struct
 
 RD, WR, RD_RESP, IRQ, IRQ_MODE, RESET, HELLO = 0x01, 0x02, 0x81, 0x10, 0x11, 0x20, 0x30
+# card.py <-> rtl_sim only (RTL backend, ADR-EMU-0002 §3/§4.0): synchronise, board pins, side-channel reads
+SYNC, SYNC_RESP, PINS, PEEK, PEEK_RESP = 0x31, 0xB1, 0x60, 0x61, 0xE1
+PIN_BTN, PIN_LINK = 0, 1                                    # addr of a PINS frame
+PEEK_CNT_WRITE, PEEK_CNT_READ, PEEK_CNT_IRQ, PEEK_CNT_PRESS, PEEK_LED, PEEK_LEVEL, PEEK_INTX, PEEK_CYCLES = range(8)
 VERSION = 1
 FRAME = struct.Struct("<BBBBIQQ")
 assert FRAME.size == 24
@@ -15,13 +19,13 @@ IRQ_MSI, IRQ_INTX_ASSERT, IRQ_INTX_DEASSERT = 0, 1, 2      # addr of an IRQ fram
 MODES = {0: "none", 1: "intx", 2: "msi"}                    # data of an IRQ_MODE frame
 
 
-def frame(type_, addr=0, data=0, size=0, seq=0, bar=0):
-    return FRAME.pack(type_, bar, size, 0, seq & 0xFFFFFFFF, addr & (2**64 - 1), data & (2**64 - 1))
+def frame(type_, addr=0, data=0, size=0, seq=0, bar=0, flags=0):
+    return FRAME.pack(type_, bar, size, flags, seq & 0xFFFFFFFF, addr & (2**64 - 1), data & (2**64 - 1))
 
 
 def parse(b):
-    type_, bar, size, _flags, seq, addr, data = FRAME.unpack(b)
-    return {"type": type_, "bar": bar, "size": size, "seq": seq, "addr": addr, "data": data}
+    type_, bar, size, flags, seq, addr, data = FRAME.unpack(b)
+    return {"type": type_, "bar": bar, "size": size, "flags": flags, "seq": seq, "addr": addr, "data": data}
 
 
 class Client:

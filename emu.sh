@@ -4,7 +4,10 @@
 #
 #   ./emu.sh [--profile pcie|m2] [--variant eerie] [--level target|led_only|led_blink]
 #            [--image GUEST.qcow2] [--arch x86_64|aarch64] [--gui 127.0.0.1:8765] [--gui-host NAME]
-#            [--demo] [--no-qemu]
+#            [--backend model|rtl] [--rtl-time real|step] [--demo] [--no-qemu]
+#
+# --backend rtl (alias --pozadina rtl): the card answers from its own RTL — the generated rtl/card_io/card_io.sv
+# under Verilator (rtl/card_io/rtl_sim, built on first use; needs Verilator) — instead of the Python model.
 #
 # The guest is the Debian 13 cloud image; cloud-init (NoCloud seed disk made by QEMU, no root, no ISO tools)
 # sets a root password and copies the examples from guest/ to /opt/emu. Nothing is installed: lspci (pciutils),
@@ -20,25 +23,32 @@
 #                     | user (internet AND every service on the host's 127.0.0.1 through 10.0.2.2 — see SECURITY.md).
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-PROFILE=pcie VARIANT= LEVEL= ARCH=$(uname -m) GUI=127.0.0.1:8765 DEMO=0 NO_QEMU=0 IMAGE=
+PROFILE=pcie VARIANT= LEVEL= ARCH=$(uname -m) GUI=127.0.0.1:8765 DEMO=0 NO_QEMU=0 IMAGE= BACKEND=model RTL_TIME=real
 GUI_HOSTS=()
 while [ $# -gt 0 ]; do
     case $1 in
     --profile) PROFILE=$2; shift ;;
     --variant) VARIANT=$2; shift ;;
     --level) LEVEL=$2; shift ;;
+    --backend|--pozadina) BACKEND=$2; shift ;;
+    --rtl-time) RTL_TIME=$2; shift ;;
     --image) IMAGE=$2; shift ;;
     --arch) ARCH=$2; shift ;;
     --gui) GUI=$2; shift ;;
     --gui-host) GUI_HOSTS+=(--gui-host "$2"); shift ;;
     --demo) DEMO=1 ;;
     --no-qemu) NO_QEMU=1 ;;
-    -h|--help) sed -n '3,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,23p' "$0"; exit 0 ;;
     *) echo "emu.sh: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
 done
 [ "$ARCH" = arm64 ] && ARCH=aarch64
+case $BACKEND in model|rtl) ;; *) echo "emu.sh: --backend must be model or rtl" >&2; exit 2 ;; esac
+case $RTL_TIME in real|step) ;; *) echo "emu.sh: --rtl-time must be real or step" >&2; exit 2 ;; esac
+if [ "$BACKEND" = rtl ]; then   # build the Verilator binaries before the card starts (not while QEMU waits)
+    make -s -C "$HERE/rtl/card_io" >&2 || { echo "emu.sh: building the RTL backend failed (needs Verilator, see rtl/card_io/README.md)" >&2; exit 1; }
+fi
 NO_VFU=; [ "$NO_QEMU" = 1 ] && NO_VFU=1
 
 # ---- guest network. QEMU user networking (SLIRP) maps 10.0.2.2 to the host's 127.0.0.1, so an unrestricted
@@ -145,6 +155,7 @@ if [ -z "$ACCEL" ]; then if [ -w /dev/kvm ]; then ACCEL=kvm; else ACCEL=tcg; fi;
 while :; do
     rm -f "$RUN/profile.request" "$RUN/card.sock"
     python3 "$HERE/card.py" --profile "$PROFILE" ${VARIANT:+--variant "$VARIANT"} ${LEVEL:+--level "$LEVEL"} \
+        --backend "$BACKEND" --rtl-time "$RTL_TIME" \
         --run "$RUN" --gui "$GUI" "${GUI_HOSTS[@]}" --log "$LOGD" ${NO_VFU:+--no-vfu} &
     KPID=$!
     PIDS+=($KPID)

@@ -123,7 +123,7 @@ class TestCmpFrame(unittest.TestCase):
     def test_frame_is_24_bytes_and_roundtrips(self):
         b = cmproto.frame(cmproto.RD, 0x13C, 0, 4, 7)
         self.assertEqual(len(b), 24)
-        self.assertEqual(cmproto.parse(b), {"type": cmproto.RD, "bar": 0, "size": 4, "seq": 7, "addr": 0x13C, "data": 0})
+        self.assertEqual(cmproto.parse(b), {"type": cmproto.RD, "bar": 0, "size": 4, "flags": 0, "seq": 7, "addr": 0x13C, "data": 0})
 
 
 class TestCardPcie(unittest.TestCase):

@@ -1,0 +1,239 @@
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "rd", "off": "0x104", "size": 4}
+{"op": "rd", "off": "0x108", "size": 4}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x110", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "rd", "off": "0x11c", "size": 4}
+{"op": "rd", "off": "0x120", "size": 4}
+{"op": "rd", "off": "0x124", "size": 4}
+{"op": "rd", "off": "0x128", "size": 4}
+{"op": "rd", "off": "0x12c", "size": 4}
+{"op": "rd", "off": "0x130", "size": 4}
+{"op": "rd", "off": "0x134", "size": 4}
+{"op": "rd", "off": "0x138", "size": 4}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "rd", "off": "0x0", "size": 4}
+{"op": "rd", "off": "0xfc", "size": 4}
+{"op": "rd", "off": "0x140", "size": 4}
+{"op": "rd", "off": "0xffc", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x1", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x0", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0xff", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x55", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0xaa", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x1ff", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0xffffffff", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x0", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x101", "v": "0x3c", "size": 1}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "rd", "off": "0x101", "size": 1}
+{"op": "wr", "off": "0x100", "v": "0x81", "size": 1}
+{"op": "rd", "off": "0x100", "size": 2}
+{"op": "wr", "off": "0x104", "v": "0x1dcd601", "size": 4}
+{"op": "rd", "off": "0x104", "size": 4}
+{"op": "wr", "off": "0x104", "v": "0x203", "size": 4}
+{"op": "rd", "off": "0x104", "size": 4}
+{"op": "wr", "off": "0x104", "v": "0x0", "size": 4}
+{"op": "rd", "off": "0x104", "size": 4}
+{"op": "wr", "off": "0x130", "v": "0xdeadbeef", "size": 4}
+{"op": "rd", "off": "0x130", "size": 4}
+{"op": "wr", "off": "0x130", "v": "0x1122334455667788", "size": 8}
+{"op": "rd", "off": "0x130", "size": 8}
+{"op": "rd", "off": "0x134", "size": 4}
+{"op": "rd", "off": "0x132", "size": 2}
+{"op": "rd", "off": "0x133", "size": 1}
+{"op": "wr", "off": "0x134", "v": "0xcafe", "size": 4}
+{"op": "rd", "off": "0x134", "size": 4}
+{"op": "wr", "off": "0x138", "v": "0x12345678", "size": 4}
+{"op": "rd", "off": "0x138", "size": 4}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "wr", "off": "0x13c", "v": "0x0", "size": 4}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "wr", "off": "0x0", "v": "0xa5a5a5a5", "size": 4}
+{"op": "wr", "off": "0x2", "v": "0x77", "size": 1}
+{"op": "rd", "off": "0x0", "size": 4}
+{"op": "wr", "off": "0xffc", "v": "0x1", "size": 4}
+{"op": "rd", "off": "0xffc", "size": 4}
+{"op": "wr", "off": "0x800", "v": "0x12345678", "size": 8}
+{"op": "rd", "off": "0x800", "size": 8}
+{"op": "wr", "off": "0x108", "v": "0x7", "size": 4}
+{"op": "rd", "off": "0x108", "size": 4}
+{"op": "wr", "off": "0x114", "v": "0x7ff", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x118", "v": "0x63", "size": 4}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "wr", "off": "0x128", "v": "0x0", "size": 4}
+{"op": "rd", "off": "0x11c", "size": 4}
+{"op": "irq_mode", "v": "msi"}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "btn", "i": 0, "v": 1}
+{"op": "rd", "off": "0x108", "size": 4}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 0, "v": 0}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x101", "size": 4}
+{"op": "rd", "off": "0x110", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 1, "v": 1}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 1, "v": 0}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 2, "v": 1}
+{"op": "btn", "i": 2, "v": 0}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0x1", "size": 4}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "wr", "off": "0x10d", "v": "0x1", "size": 1}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0xffffffff", "size": 4}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x707", "size": 4}
+{"op": "rd", "off": "0x110", "size": 4}
+{"op": "btn", "i": 0, "v": 1}
+{"op": "btn", "i": 1, "v": 1}
+{"op": "rd", "off": "0x108", "size": 4}
+{"op": "btn", "i": 0, "v": 0}
+{"op": "btn", "i": 1, "v": 0}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0x707", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 2, "v": 1}
+{"op": "btn", "i": 2, "v": 1}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "btn", "i": 2, "v": 0}
+{"op": "wr", "off": "0x10c", "v": "0x404", "size": 4}
+{"op": "irq_mode", "v": "intx"}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "btn", "i": 0, "v": 1}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0x1", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 0, "v": 0}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0x100", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x0", "size": 4}
+{"op": "btn", "i": 1, "v": 1}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x2", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x0", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0xffff", "size": 4}
+{"op": "btn", "i": 1, "v": 0}
+{"op": "wr", "off": "0x10c", "v": "0xffff", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x4", "size": 4}
+{"op": "btn", "i": 2, "v": 1}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "irq_mode", "v": "msi"}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "irq_mode", "v": "none"}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "irq_mode", "v": "intx"}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0x4", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 2, "v": 0}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "rd", "off": "0x11c", "size": 4}
+{"op": "rd", "off": "0x120", "size": 4}
+{"op": "rd", "off": "0x124", "size": 4}
+{"op": "wr", "off": "0x12c", "v": "0x2", "size": 4}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "wr", "off": "0x12e", "v": "0x1", "size": 1}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "wr", "off": "0x12c", "v": "0x1", "size": 4}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "rd", "off": "0x11c", "size": 4}
+{"op": "rd", "off": "0x120", "size": 4}
+{"op": "rd", "off": "0x124", "size": 4}
+{"op": "rd", "off": "0x12c", "size": 4}
+{"op": "btn", "i": 0, "v": 1}
+{"op": "wr", "off": "0x110", "v": "0x1", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x3", "size": 4}
+{"op": "wr", "off": "0x130", "v": "0x42", "size": 4}
+{"op": "wr", "off": "0x0", "v": "0x42", "size": 4}
+{"op": "reset"}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "rd", "off": "0x104", "size": 4}
+{"op": "rd", "off": "0x108", "size": 4}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x110", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "rd", "off": "0x11c", "size": 4}
+{"op": "rd", "off": "0x120", "size": 4}
+{"op": "rd", "off": "0x124", "size": 4}
+{"op": "rd", "off": "0x128", "size": 4}
+{"op": "rd", "off": "0x12c", "size": 4}
+{"op": "rd", "off": "0x130", "size": 4}
+{"op": "rd", "off": "0x134", "size": 4}
+{"op": "rd", "off": "0x138", "size": 4}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "rd", "off": "0x0", "size": 4}
+{"op": "irq_mode", "v": "msi"}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x101", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "btn", "i": 0, "v": 0}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "rd", "off": "0x104", "size": 4}
+{"op": "rd", "off": "0x108", "size": 4}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x110", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "rd", "off": "0x118", "size": 4}
+{"op": "rd", "off": "0x11c", "size": 4}
+{"op": "rd", "off": "0x120", "size": 4}
+{"op": "rd", "off": "0x124", "size": 4}
+{"op": "rd", "off": "0x128", "size": 4}
+{"op": "rd", "off": "0x12c", "size": 4}
+{"op": "rd", "off": "0x130", "size": 4}
+{"op": "rd", "off": "0x134", "size": 4}
+{"op": "rd", "off": "0x138", "size": 4}
+{"op": "rd", "off": "0x13c", "size": 4}
+{"op": "wr", "off": "0x130", "v": "0xdeadbeef", "size": 4}
+{"op": "wr", "off": "0x131", "v": "0x5a", "size": 1}
+{"op": "rd", "off": "0x130", "size": 4}
+{"op": "wr", "off": "0x132", "v": "0x1234", "size": 2}
+{"op": "rd", "off": "0x130", "size": 4}
+{"op": "wr", "off": "0x133", "v": "0x0", "size": 1}
+{"op": "rd", "off": "0x130", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x3c", "size": 4}
+{"op": "wr", "off": "0x101", "v": "0xff", "size": 1}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x100", "v": "0x81", "size": 1}
+{"op": "rd", "off": "0x100", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x101", "size": 4}
+{"op": "wr", "off": "0x111", "v": "0x6", "size": 1}
+{"op": "rd", "off": "0x110", "size": 4}
+{"op": "wr", "off": "0x110", "v": "0x1", "size": 1}
+{"op": "rd", "off": "0x110", "size": 4}
+{"op": "irq_mode", "v": "msi"}
+{"op": "btn", "i": 0, "v": 1}
+{"op": "btn", "i": 0, "v": 0}
+{"op": "btn", "i": 1, "v": 1}
+{"op": "btn", "i": 1, "v": 0}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "wr", "off": "0x10d", "v": "0x3", "size": 1}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0x1", "size": 1}
+{"op": "rd", "off": "0x10c", "size": 4}
+{"op": "rd", "off": "0x114", "size": 4}
+{"op": "wr", "off": "0x10c", "v": "0x707", "size": 4}

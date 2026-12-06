@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 Intergalaktik d.o.o.
+// SPDX-FileCopyrightText: 2025-2026 Chili.CHIPS
+//   The A7RC link profile constants (A7RC_*), the start-up sequence in VUserMain2() and the tag and
+//   link-time helpers follow openPCIE_BFM 3.sw/a7rc/VUserMain2.cpp, Copyright (c) 2025-2026 Chili.CHIPS,
+//   BSD-3-Clause (its notice: THIRD_PARTY_NOTICES.md). This file links pcieVHost and VProc (GPL-3.0-or-later),
+//   so it is under GPL-3.0-or-later, see rtl/chili/COPYING.
 //==========================================================================
 // rtl_sim --top chili: the RC program of the PCIe card emulator (ADR-EMU-0002 §4.2, step 2)
 //

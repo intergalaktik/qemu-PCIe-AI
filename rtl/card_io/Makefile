@@ -3,8 +3,8 @@
 #   make            build obj_target/rtl_sim, obj_led_only/rtl_sim, obj_led_blink/rtl_sim
 #   make lint       verilator --lint-only -Wall for every level (must print no warning)
 #   make synth      yosys synth_gatemate of card_io.sv (the file that goes into the bitstream)
-# VERILATOR / YOSYS default to the oss-cad-suite under ~/app/raid/tools or to PATH.
-OSS ?= $(firstword $(wildcard $(HOME)/app/raid/tools/oss-cad-suite/bin))
+# VERILATOR / YOSYS come from OSS=<oss-cad-suite bin directory> when given, otherwise from PATH.
+OSS ?=
 VERILATOR ?= $(if $(OSS),$(OSS)/verilator,verilator)
 YOSYS ?= $(if $(OSS),$(OSS)/yosys,yosys)
 DEBOUNCE ?= 4

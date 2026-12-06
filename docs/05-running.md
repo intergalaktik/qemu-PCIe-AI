@@ -35,7 +35,7 @@ With `--profile m2` the guest sees the M.2 module the same way:
 |---|---|
 | `--profile pcie\|m2` | which board (can also be switched in the GUI) |
 | `--variant eerie` | M.2 module with the IDs of the pci_eerie core (`1397:4D32`) |
-| `--backend model\|rtl` (alias `--pozadina`) | `model` (default) = the Python model; `rtl` = the generated `rtl/card_io/card_io.sv` under Verilator answers the guest ([rtl/card_io/README.md](../rtl/card_io/README.md)); `--rtl-time real\|step` |
+| `--backend model\|rtl` | `model` (default) = the Python model; `rtl` = the generated `rtl/card_io/card_io.sv` under Verilator answers the guest ([rtl/card_io/README.md](../rtl/card_io/README.md)); `--rtl-time real\|step` |
 | `--level target\|led_only\|led_blink` | `target` (default) = the full `card_io` block; `led_only` / `led_blink` = only what an older bitstream does (LED1 = bit 0, LED0 = link, no buttons, no interrupt) |
 | `--gui HOST:PORT` | GUI address, default `127.0.0.1:8765` (see [SECURITY.md](../SECURITY.md) before using `0.0.0.0`) |
 | `--gui-host NAME` | name or address you open in the browser when the GUI listens on `0.0.0.0` (required there; repeatable) |

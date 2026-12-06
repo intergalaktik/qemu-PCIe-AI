@@ -98,7 +98,9 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 
 ## License
 
-BSD 3-Clause, see [LICENSE](LICENSE). The license covers everything in this repository: the code, the
+BSD 3-Clause, see [LICENSE](LICENSE), except `rtl/chili/Makefile` and `rtl/chili/a7rc_emu/VUserMain2.cpp`
+(GPL-3.0-or-later, [rtl/chili/COPYING](rtl/chili/COPYING): they link the GPL-3.0+ pcieVHost RC model). The BSD
+license covers everything else in this repository: the code, the
 documentation, and the board artwork (`profiles/*/` images rendered from the KiCad designs of the
 ulx5-PCIe-1x card and the ULX5M-M2 module) together with the screenshots in `docs/images/`.
-Third-party components (downloaded by `deps.sh`, not included): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Third-party components (downloaded by `deps.sh` or built from the user's checkout, not included): [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

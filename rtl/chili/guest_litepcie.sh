@@ -5,7 +5,8 @@
 # chili 2.rtl/8.dma/README.md says. Output: rtl/chili/run/litepcie.ko, rtl/chili/run/litepcie_util (static);
 # emu.sh --backend chili puts them in the guest's /opt/emu, chili_demo.sh loads and runs them.
 #
-#   rtl/chili/guest_litepcie.sh [WORK_DIR]        WORK_DIR default $EMU_DEPS/guest-kmod (new subdirectories only)
+#   CHILI=<openCologne-PCIE checkout> rtl/chili/guest_litepcie.sh [WORK_DIR]
+#                                       WORK_DIR default ${EMU_DEPS:-.deps}/guest-kmod (new subdirectories only)
 #
 # Pinned: guest kernel 6.12.118+deb13-amd64 (the Debian cloud image emu.sh boots: uname -r in the guest),
 # LitePCIe LITEPCIE_REF. One local patch, litepcie_util-warmup.patch: dma_test checks the data after
@@ -13,10 +14,10 @@
 # hour of wall time under the RTL simulation. The driver is unchanged.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-CHILI=${CHILI:-$HOME/app/raid/projekti/openCologne-PCIE_wt/emu_50c0fb7}
+CHILI=${CHILI:?set CHILI=<openCologne-PCIE checkout>}
 KVER=${KVER:-6.12.118+deb13}
 LITEPCIE_REF=${LITEPCIE_REF:-2d7377ad52eac5a0f17871f23d98e08a7cad3faf}
-W=${1:-${EMU_DEPS:-$HOME/app/raid/tools/pcie-emu-deps}/guest-kmod}
+W=${1:-${EMU_DEPS:-$(cd "$HERE/../.." && pwd)/.deps}/guest-kmod}
 OUT=$HERE/run
 mkdir -p "$W/dl" "$W/root" "$OUT"
 cd "$W"

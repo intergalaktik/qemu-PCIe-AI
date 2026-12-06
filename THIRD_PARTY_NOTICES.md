@@ -1,7 +1,9 @@
 # Third-party notices
 
-The code in this repository is licensed under the BSD 3-Clause License (see [LICENSE](LICENSE)).
-Every source file carries an `SPDX-License-Identifier: BSD-3-Clause` header.
+The code in this repository is licensed under the BSD 3-Clause License (see [LICENSE](LICENSE)), with one
+exception: `rtl/chili/Makefile` and `rtl/chili/a7rc_emu/VUserMain2.cpp` are GPL-3.0-or-later
+([rtl/chili/COPYING](rtl/chili/COPYING)), because they build and link the GPL-3.0+ pcieVHost/VProc RC model.
+Every source file carries an `SPDX-License-Identifier` header.
 
 The emulator uses the following third-party software. **None of it is copied into this repository.**
 `deps.sh` downloads it from its upstream source on the user's machine (Debian archive, GitHub, PyPI).
@@ -21,7 +23,34 @@ The emulator uses the following third-party software. **None of it is copied int
 | [Playwright for Python](https://playwright.dev/python/) | Microsoft | Apache-2.0 | only the browser test and `tools/capture_docs.py` |
 | [pyte](https://github.com/selectel/pyte) | pyte contributors | LGPL-3.0 | only `tools/capture_docs.py` (terminal screenshots for the docs); optional, not distributed |
 
-No code from openCologne-PCIE, openPCIE_BFM or other GPL projects is included. The register levels
+Used only by `--backend chili` (phase 2 step 2, `rtl/chili/`), from the user's own checkout, **not included**:
+
+| Component | Author | License | How it is used |
+|---|---|---|---|
+| [openCologne-PCIE](https://github.com/chili-chips/openCologne-PCIE) | Chili.CHIPS | BSD-3-Clause (RTL, firmware, `ep-link-test.c`) | Verilator builds the EP core from the user's checkout (`make -C rtl/chili CHILI=...`) |
+| openPCIE_BFM (submodule of openCologne-PCIE) | Chili.CHIPS | BSD-3-Clause; pcieVHost and VProc GPL-3.0-or-later | the RC model; `a7rc_check.cpp` and headers are symlinked from the checkout at build time |
+| [LitePCIe](https://github.com/enjoy-digital/litepcie) | Enjoy-Digital | BSD-2-Clause | `rtl/chili/guest_litepcie.sh` clones it at a pinned revision and builds `litepcie.ko`/`litepcie_util` for the guest; `litepcie_util-warmup.patch` is a small change to `litepcie_util.c` |
+| Debian kernel headers 6.12.118+deb13 | Debian / Linux contributors | GPL-2.0 | downloaded with `apt-get download` to build `litepcie.ko` for the guest; not distributed |
+
+`rtl/chili/a7rc_emu/VUserMain2.cpp` follows parts of openPCIE_BFM `3.sw/a7rc/VUserMain2.cpp` (link profile
+constants, start-up sequence), whose notice is:
+
+> Copyright (c) 2025-2026 Chili.CHIPS. Redistribution and use in source and binary forms, with or without
+> modification, are permitted provided that the following conditions are met: 1. Redistributions of source code
+> must retain the above copyright notice, this list of conditions and the following disclaimer. 2. Redistributions
+> in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in
+> the documentation and/or other materials provided with the distribution. 3. Neither the name of the copyright
+> holder nor the names of its contributors may be used to endorse or promote products derived from this software
+> without specific prior written permission. THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+> "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF
+> MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+> CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+> (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+> BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR
+> TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+> THE POSSIBILITY OF SUCH DAMAGE.
+
+No other code from openCologne-PCIE, openPCIE_BFM or other GPL projects is included. The register levels
 `led_only` and `led_blink` only describe the observable behaviour of an existing bitstream.
 
 ## Board artwork

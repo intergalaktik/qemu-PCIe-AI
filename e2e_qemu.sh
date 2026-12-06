@@ -17,6 +17,12 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:?usage: e2e_qemu.sh OUT_DIR [emu.sh options]}; shift
 mkdir -p "$OUT"
 OUT=$(cd "$OUT" && pwd)
+# the sockets live in $OUT/run (card.sock, cmp.sock, rtl.sock): card.py refuses a path over 100 bytes (sun_path
+# is 108), and then only console.txt would say why while the guest times out (QA TASK-6367 N2)
+if [ "$(printf '%s' "$OUT/run/card.sock" | wc -c)" -gt 100 ]; then
+    echo "e2e_qemu.sh: $OUT/run/card.sock is too long for a unix socket path (keep OUT_DIR under ~90 characters)" >&2
+    exit 2
+fi
 PORT=${EMU_PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')}
 K=$OUT/console.txt
 mkdir -p "$OUT/run" && chmod 700 "$OUT/run"
@@ -38,7 +44,7 @@ RES=$OUT/e2e_result.txt
 ok() { echo "PASS $*" | tee -a "$RES"; }
 bad() { echo "FAIL $*" | tee -a "$RES"; }
 T0=$SECONDS
-case " $* " in *" --backend chili "*|*" --pozadina chili "*) CHILI=1 ;; *) CHILI=0 ;; esac
+case " $* " in *" --backend chili "*) CHILI=1 ;; *) CHILI=0 ;; esac
 if [ "$CHILI" = 1 ]; then
     if wait_for "EMU: LSPCI_END" 2400; then ok "guest booted and lspci finished ($((SECONDS - T0)) s)"; else bad "guest did not reach lspci"; fi
     wait_for "EMU: EPLT_B2 rc=" 900 && { has "EMU: EPLT_B2 rc=0" && ok "ep-link-test -b 2 (Burst PIO, the lab's b2 profile) rc=0" || bad "ep-link-test -b 2"; } || bad "ep-link-test -b 2 did not end"

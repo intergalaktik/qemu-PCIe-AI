@@ -511,7 +511,7 @@ def parse_args(argv=None):
     p.add_argument("--profile-file", help="path to your own profile.json (a new card); replaces --profile")
     p.add_argument("--variant")
     p.add_argument("--level", choices=["target", "led_only", "led_blink"])
-    p.add_argument("--backend", "--pozadina", choices=["model", "rtl"], default="model",
+    p.add_argument("--backend", choices=["model", "rtl"], default="model",
                    help="model = card_desc.Model (Python); rtl = the generated card_io.sv under Verilator (rtl/card_io)")
     p.add_argument("--rtl-time", choices=["step", "real"], default="real",
                    help="RTL clock: real = runs with wall time (BLINK blinks); step = only while a request is handled "

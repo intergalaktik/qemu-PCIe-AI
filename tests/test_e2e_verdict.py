@@ -95,6 +95,22 @@ class TestE2eVerdict(unittest.TestCase):
         self.assertRegex(res, r"(?m)^FAIL ", why)
         return res
 
+    def test_too_long_out_dir_stops_before_the_emulator(self):
+        """A socket path over the unix limit must stop e2e at once with the reason (QA TASK-6367 N2), not after
+        the guest times out with five unrelated FAILs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "x" * 100, "out")
+            stub = os.path.join(tmp, "emu_stub.sh")
+            with open(stub, "w") as f:
+                f.write("#!/bin/sh\ntouch \"$EMU_RUN/../STARTED\"\n")
+            os.chmod(stub, 0o700)
+            env = dict(os.environ, E2E_EMU=stub, EMU_PORT="9")
+            p = subprocess.run([os.path.join(ROOT, "e2e_qemu.sh"), out], env=env, capture_output=True, text=True,
+                               timeout=30)
+            self.assertEqual(p.returncode, 2, p.stdout + p.stderr)
+            self.assertIn("too long for a unix socket", p.stderr)
+            self.assertFalse(os.path.exists(os.path.join(out, "STARTED")), "the emulator must not start")
+
     def test_all_steps_pass(self):
         rc, res, out = self.run_e2e(GOOD_CONSOLE, log())
         self.assertEqual(rc, 0, res)

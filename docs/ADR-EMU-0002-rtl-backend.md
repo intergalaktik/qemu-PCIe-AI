@@ -28,7 +28,7 @@ Names used below: **CMP** = the 24-byte card/model protocol of `cmproto.py` / `v
 | chili `91facca`: **MSI capability at 0x90** (done 2026-12-01); DMA = LitePCIe port, registers at BAR0 `0x8000–0xFFFF`, firmware PIO at `0x0000–0x7FFF`; LitePCIe's `litepcie.ko` + `litepcie_util dma_test` pass in their co-sim (`make EP=rtl LITEPCIE=1 run`) | `2.rtl/README.md` (branch) r.359–383; `2.rtl/8.dma/README.md` r.4–56, 202 | There is a ready-made guest driver and a pass/fail DMA test for step 2b. The ADR-EMU-0001 §1 row "chili has no INTx or MSI" holds only for `3b57e37` |
 | Our BFM submodule is `b674c8a` (16 behind `9fa8a38` in TASK-6329; upstream `main` is now `1c93155`); `3.sw/a7rc/litepcie_host.h` is only in upstream | `ls 3.sw/a7rc`, `git show origin/main:3.sw/a7rc/litepcie_host.h` in `5.sim/vip/openPCIE_BFM` | Step 2b needs the BFM bump (openPCIE_BFM issue 87) |
 | pcieVHost, VProc, mem_model: **GPL-3.0-or-later**; this repo: BSD-3-Clause | `openPCIE_BFM/REUSE.toml` r.24–27; `LICENSE` | The step-2 simulator binary is GPL. It must stay a separate, optional component (§6, R8) |
-| Verilator 5.055 (devel) and Icarus are in `~/app/raid/tools/oss-cad-suite/bin` | `verilator --version` | No new toolchain needed |
+| Verilator 5.055 (devel) and Icarus are in the lab's oss-cad-suite `bin` directory | `verilator --version` | No new toolchain needed |
 
 ## 2. Decision in one paragraph
 

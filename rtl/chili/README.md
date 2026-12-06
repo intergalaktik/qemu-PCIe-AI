@@ -11,23 +11,34 @@ QEMU guest ── vfio-user ──► vfu/card_vfu --cmp-v2 ── CMP v2 ──
                               vfu_addr_to_sgl/vfu_sgl_get)   tb.sv: RCPIPEx1__pcieVHost ─PIPE─ chili pcie_top
 ```
 
-Licence: this directory is **GPL-3.0-or-later** (it links pcieVHost and VProc, GPL-3.0+). The rest of the
-repository stays BSD-3-Clause; the binary is built here from the chili checkout, nothing of it is copied in.
+Licence: `Makefile` and `a7rc_emu/VUserMain2.cpp` are **GPL-3.0-or-later** (they build and link pcieVHost and
+VProc, GPL-3.0+; text in [COPYING](COPYING)); `VUserMain2.cpp` keeps Chili.CHIPS' BSD-3-Clause notice for the parts
+that follow the BFM's A7RC tester. `guest_litepcie.sh` is BSD-3-Clause; `litepcie_util-warmup.patch` changes
+LitePCIe's `litepcie_util.c` (BSD-2-Clause, Enjoy-Digital). The chili RTL, firmware and BFM are not in this
+repository: they are built here from the user's checkout.
 
 ## Build
 
 ```
-make -C rtl/chili CHILI=<openCologne-PCIE checkout>          # Verilator from oss-cad-suite (OSS=<bin dir>)
-cat rtl/chili/run/BUILD_INFO                                 # commit, PLUS_DMA, firmware sha256, BFM commit
+git clone --recursive https://github.com/chili-chips/openCologne-PCIE.git chili
+git -C chili checkout 50c0fb7 && git -C chili submodule update --init --recursive
+make -C rtl/chili prepare CHILI=$PWD/chili     # PLUS_DMA = 1'b1 in chili/2.rtl/top_pkg.sv (upstream: 1'b0)
+make -C rtl/chili CHILI=$PWD/chili             # Verilator from PATH, or OSS=<oss-cad-suite bin dir>
+cat rtl/chili/run/BUILD_INFO                   # commit, PLUS_DMA, firmware sha256, BFM commit
 ```
+
+Without `CHILI` the build stops with that hint, and with `PLUS_DMA = 1'b0` it stops and names `make prepare` (the
+DMA and MSI tests need the core's DMA). `prepare` is the only change made to the checkout. The build also writes
+into the checkout (`5.sim/obj/verilator_rtl_emu`) and symlinks the BFM's checker sources into `a7rc_emu/`
+(ignored by git). `emu.sh --backend chili` rebuilds when `CHILI` is set and otherwise uses the built `run/` as it is.
 
 The build calls the checkout's own `5.sim/Makefile` (`EP=rtl IFACE=pipe CPU=rtl`), only with `A7RC_DIR` pointing to
 `a7rc_emu/`, so the RC program is ours and the spec checker (`a7rc_check.cpp`, symlinked) is the BFM's. The RTL,
 `4.build/sw_build/firmware.hex` and the BFM are the checkout's, unchanged.
 
 Used on 2026-12-06 (TASK-6366): branch `emu-50c0fb7-dma` = chili `50c0fb7` (origin/main; the H bit of TASK-6363 is
-`50c0fb7` + a PHY-only TX_AMP patch, which is below the PIPE) + one commit `9bcf054`, `PLUS_DMA = 1'b1` in
-`2.rtl/top_pkg.sv` (the DMA is off by default upstream). BFM `c823923`.
+`50c0fb7` + a PHY-only TX_AMP patch, which is below the PIPE) + `PLUS_DMA = 1'b1` in `2.rtl/top_pkg.sv` (what
+`make prepare` does; the DMA is off by default upstream). BFM `c823923`.
 
 ## The guest's driver: LitePCIe's litepcie.ko
 

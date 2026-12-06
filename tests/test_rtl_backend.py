@@ -3,7 +3,7 @@
 """The RTL backend (ADR-EMU-0002 step 1): the generated card_io.sv under Verilator must give the same log as
 card_desc.Model for the same scripted session, on every level.  python3 -m unittest -v tests.test_rtl_backend
 
-Skipped when Verilator is not installed (rtl/card_io/Makefile finds it in PATH or ~/app/raid/tools/oss-cad-suite).
+Skipped when Verilator is not installed (rtl/card_io/Makefile finds it in PATH or in OSS=<oss-cad-suite bin>).
 The mutation check (tools/mutate_card_io.py, `make mutation`) proves that the comparison catches wrong RTL."""
 import hashlib, io, json, os, shutil, subprocess, sys, tempfile, unittest
 
@@ -65,6 +65,43 @@ class Generator(unittest.TestCase):
             m = json.load(f)
         next(r for r in m["registers"] if r["name"] == "IO_ID")["reset"] = "0x494F0002"
         self.assertIn("32'h494F0002", gen_card_io.generate(m, "x"))
+
+
+class LogDiffCollapsePoll(unittest.TestCase):
+    """--collapse-poll (QA TASK-6367 N3): a guest polling a register while it waits (for a click) reads it a
+    timing-dependent number of times; runs of the same read with the same value count once."""
+
+    def write(self, d, name, recs):
+        p = os.path.join(d, name)
+        with open(p, "w") as f:
+            f.writelines(json.dumps(dict(r, t=i)) + "\n" for i, r in enumerate(recs))
+        return p
+
+    def poll(self, n, v="0x0"):
+        return [{"op": "rd", "bar": 0, "off": "0x10c", "size": 4, "v": v}] * n
+
+    def test_poll_runs_differ_only_without_the_option(self):
+        wr = [{"op": "wr", "bar": 0, "off": "0x100", "size": 4, "v": "0x1"}]
+        with tempfile.TemporaryDirectory() as d:
+            a = self.write(d, "a.jsonl", wr + self.poll(3) + self.poll(1, "0x4") + wr)
+            b = self.write(d, "b.jsonl", wr + self.poll(9) + self.poll(2, "0x4") + wr)
+            self.assertNotEqual(log_diff.diff(a, b), [])
+            self.assertEqual(log_diff.diff(a, b, collapse_poll=True), [])
+            self.assertEqual(log_diff.main([a, b]), 1)
+            self.assertEqual(log_diff.main(["--collapse-poll", a, b]), 0)
+
+    def test_a_changed_value_or_an_interleaved_access_still_counts(self):
+        wr = [{"op": "wr", "bar": 0, "off": "0x100", "size": 4, "v": "0x1"}]
+        with tempfile.TemporaryDirectory() as d:
+            a = self.write(d, "a.jsonl", self.poll(2) + self.poll(2, "0x4"))
+            b = self.write(d, "b.jsonl", self.poll(4))
+            self.assertNotEqual(log_diff.diff(a, b, collapse_poll=True), [])
+            c = self.write(d, "c.jsonl", self.poll(1) + wr + self.poll(1))
+            e = self.write(d, "e.jsonl", self.poll(2) + wr)
+            self.assertNotEqual(log_diff.diff(c, e, collapse_poll=True), [])
+            w2 = self.write(d, "w2.jsonl", wr * 2)
+            w1 = self.write(d, "w1.jsonl", wr)
+            self.assertNotEqual(log_diff.diff(w2, w1, collapse_poll=True), [], "writes are never collapsed")
 
 
 @unittest.skipUnless(HAVE_RTL, "Verilator not available: RTL backend not built")

@@ -6,7 +6,7 @@
 #            [--image GUEST.qcow2] [--arch x86_64|aarch64] [--gui 127.0.0.1:8765] [--gui-host NAME]
 #            [--backend model|rtl|chili] [--rtl-time real|step] [--demo] [--no-qemu]
 #
-# --backend rtl (alias --pozadina rtl): the card answers from its own RTL — the generated rtl/card_io/card_io.sv
+# --backend rtl: the card answers from its own RTL — the generated rtl/card_io/card_io.sv
 # under Verilator (rtl/card_io/rtl_sim, built on first use; needs Verilator) — instead of the Python model.
 # --backend chili: the card is the openCologne-PCIE core itself (the RTL its bitstream is built from: MAC, DLL, TL,
 # config space, SOC + firmware, Burst PIO, LitePCIe DMA, MSI) under Verilator behind the BFM's RC model
@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
     --profile) PROFILE=$2; shift ;;
     --variant) VARIANT=$2; shift ;;
     --level) LEVEL=$2; shift ;;
-    --backend|--pozadina) BACKEND=$2; shift ;;
+    --backend) BACKEND=$2; shift ;;
     --rtl-time) RTL_TIME=$2; shift ;;
     --image) IMAGE=$2; shift ;;
     --arch) ARCH=$2; shift ;;
@@ -54,7 +54,10 @@ if [ "$BACKEND" = rtl ]; then   # build the Verilator binaries before the card s
     make -s -C "$HERE/rtl/card_io" >&2 || { echo "emu.sh: building the RTL backend failed (needs Verilator, see rtl/card_io/README.md)" >&2; exit 1; }
 fi
 if [ "$BACKEND" = chili ]; then   # the chili core + the BFM's RC under Verilator (minutes the first time)
-    make -s -C "$HERE/rtl/chili" >&2 || { echo "emu.sh: building the chili backend failed (rtl/chili/README.md)" >&2; exit 1; }
+    # CHILI=<checkout> (re)builds; without it a built run/ is used as it is (its BUILD_INFO says from what)
+    if [ -n "${CHILI:-}" ] || [ ! -x "$HERE/rtl/chili/run/Vtb" ]; then
+        make -s -C "$HERE/rtl/chili" >&2 || { echo "emu.sh: building the chili backend failed (rtl/chili/README.md)" >&2; exit 1; }
+    fi
 fi
 NO_VFU=; [ "$NO_QEMU" = 1 ] && NO_VFU=1
 

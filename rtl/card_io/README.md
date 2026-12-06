@@ -22,14 +22,14 @@ QEMU guest ── vfio-user ──► card_vfu ── CMP ──► card.py (GUI
 
 ```sh
 make rtl                                         # generate card_io.sv + build + lint (top-level Makefile)
-./emu.sh --profile pcie --backend rtl            # alias: --pozadina rtl
+./emu.sh --profile pcie --backend rtl
 ./e2e_qemu.sh out/e2e-rtl --profile pcie --backend rtl
 python3 tools/run_session.py --backend rtl --level target --out out/s-rtl     # scripted session, no QEMU
 python3 tests/log_diff.py out/s-model/card.jsonl out/s-rtl/card.jsonl         # EQUAL / DIFFERENT
 python3 tools/mutate_card_io.py                  # 4 mutants of card_io.sv must each change the log
 ```
 
-Verilator is taken from `PATH` or from `~/app/raid/tools/oss-cad-suite/bin` (`make VERILATOR=...` overrides).
+Verilator is taken from `PATH`, or from an oss-cad-suite with `make OSS=<its bin directory>` (`make VERILATOR=...` overrides).
 `card.py --backend rtl` builds the binaries on first use when they are missing.
 
 ## Time

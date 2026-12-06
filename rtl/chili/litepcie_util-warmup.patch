@@ -1,3 +1,8 @@
+SPDX-License-Identifier: BSD-2-Clause
+SPDX-FileCopyrightText: 2026 Intergalaktik d.o.o.
+Local change to LitePCIe software/user/litepcie_util.c (Enjoy-Digital, BSD-2-Clause), applied by
+guest_litepcie.sh with patch -p1; patch(1) skips these leading lines.
+
 --- a/litepcie/software/user/litepcie_util.c
 +++ b/litepcie/software/user/litepcie_util.c
 @@ -370,6 +370,11 @@

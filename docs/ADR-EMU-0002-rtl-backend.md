@@ -1,7 +1,7 @@
 # ADR-EMU-0002: Phase 2 — the card's own RTL behind the emulator (Verilator)
 
 **Status:** PROPOSED (plan only; no implementation code is part of this ADR).
-**Date:** 2026-12-06 · task TASK-6364 · project PRJ-051 (ULX5M-M2 SerDes/PCIe)
+**Date:** 2026-12-06 · task TASK-6364 (ULX5M-M2 SerDes/PCIe)
 **Extends:** ADR-EMU-0001 §3 (CMP, the card/model protocol; "KMP" in the Croatian original) and §8 (Phase 2).
 **Goal (2026-12-06):** in the QEMU emulator, run *the same RTL the bitstream is built from* in place of the Python
 model, so a card design can be tested with the real guest driver before anything is flashed.
@@ -70,7 +70,7 @@ a summary.
   DLL — exactly the parts that differ between the emulator's idea of the card and the bitstream. Kept only as the
   fallback of R1 (§5).
 - *Serial line with the GateMate PHY (`IFACE=serial`).* Slowest, and the PHY's problem on the board (RX lottery per
-  load, memory t6348 "Nalaz 2") is analog; a simulation without noise does not cover it (TASK-6362). Out of scope.
+  load, the open receiver finding) is analog; a simulation without noise does not cover it (TASK-6362). Out of scope.
 
 ## 3. The Verilator backend as a CMP server (part 1 of the task)
 
@@ -277,7 +277,7 @@ is a new guest variant (`EMU_GUEST=dev`), the default image stays small.
 | R4 | **BFM version lag** (`b674c8a` vs upstream `9fa8a38`, `litepcie_host.h` only upstream) | certain / medium for 2b | `git log` (done) | bump the submodule first (openPCIE_BFM issue 87); 2a can run on `b674c8a` |
 | R5 | **Config ownership** between QEMU's vfio virtualisation, libvfio-user and the RTL (BARs, MSI cap, FLR). QEMU may write MSI addr/data through or keep them virtual; not verified | medium / high | first test of 2a: log every `CFG_WR` while the guest enables MSI; compare with §4.2 rules | keep libvfio-user's emulated MSI cap and drive the RTL's MSI cap from the bridge with a fixed sentinel address |
 | R6 | **DMA deadlock** if guest RAM is not mapped in `card_vfu` (§4.0) | low (emu.sh uses `share=on`) / high | `card_vfu` refuses DMA without a mapping and says so; S2b.5 | none needed — fail fast |
-| R7 | **False confidence about the PHY.** The emulator runs above the PIPE; the board's open problem (RX lottery per load, Nalaz 2) is analog and not modelled | certain / high if forgotten | stated in this ADR, in the README and in every step-2 test report | board tests stay mandatory for PHY/link questions |
+| R7 | **False confidence about the PHY.** The emulator runs above the PIPE; the board's open problem (RX lottery per load) is analog and not modelled | certain / high if forgotten | stated in this ADR, in the README and in every step-2 test report | board tests stay mandatory for PHY/link questions |
 | R8 | **Licence mixing.** pcieVHost/VProc/mem_model are GPL-3.0+; this repo is BSD-3 | certain / medium | REUSE.toml (done) | step 2 lives in `rtl/chili/` built from the openCologne-PCIE + openPCIE_BFM submodules at build time, its own `LICENSE` (GPL-3.0+), optional; step 1 stays BSD-3 (no BFM) |
 | R9 | **Determinism.** Wall-clock behaviour (TAKT, BLINK, button timing, IRQ arrival vs reads) makes logs differ for reasons that are not bugs | medium / medium | S1.3 with `--time step`, run 3× → identical logs | the exclusions of §4.3, and nothing else, are allowed |
 | R10 | **Two copies of the map** (`maps/card_io_v1.json` here, `mape/kartica_io_v1.json` in the Croatian tree) drift | medium / medium | a test compares them (canonical JSON, keys translated) | one source, the other generated |

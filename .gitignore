@@ -4,3 +4,7 @@ vfu/card_vfu
 __pycache__/
 *.pyc
 /out/
+# guest disk images are downloaded by deps.sh and must never be committed
+*.qcow2
+*.img
+*.iso

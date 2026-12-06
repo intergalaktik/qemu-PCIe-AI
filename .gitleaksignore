@@ -1,0 +1,3 @@
+# SPDX-License-Identifier: BSD-3-Clause
+# RFC 6455 section 1.3 sample Sec-WebSocket-Key ("the sample nonce"), a public test vector, not a secret.
+a7786a213bb625840a3f5662239b67ae8bacd2fc:tests/test_card.py:generic-api-key:262

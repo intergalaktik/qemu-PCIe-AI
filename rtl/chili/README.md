@@ -100,4 +100,4 @@ the simulation speed and the BFM spec checker's table (64 PCIe 2.1 rules).
 - Simulated time stands still when nothing is under way (`EMU_ACTIVE_US`, default 2000 µs after the last TLP).
 - The spec checker's `TL.ORDER` treats BAR space as memory: reading back a LitePCIe *control* register the guest
   wrote (e.g. DMA ENABLE at BAR0+0xC000: written 1, reads 3) is reported as a violation. chili_test.py avoids it.
-- The PHY is not simulated (above the PIPE): the board's analog RX problems (Nalaz 2) are out of scope.
+- The PHY is not simulated (above the PIPE): the board's analog RX problems (RX lottery per load) are out of scope.

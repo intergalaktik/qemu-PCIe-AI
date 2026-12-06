@@ -27,7 +27,11 @@ the history needs to be rewritten, and no key needs to be rotated.
 |---|---|---|---|
 | `a7786a2` | `tests/test_card.py:262` | gitleaks `generic-api-key` | `dGhlIHNhbXBsZSBub25jZQ==` is base64 of "the sample nonce", the `Sec-WebSocket-Key` test vector of RFC 6455 §1.3 |
 
-It is listed in `.gitleaksignore` so later scans stay quiet.
+It is listed in `.gitleaksignore` (history and working-tree fingerprints) so later scans stay quiet.
+
+`gitleaks dir .` on a working copy after `deps.sh` also reports `.deps/qemu/usr/share/qemu-efi-aarch64/PkKek-1-snakeoil.key`:
+the public Secure Boot test key that Debian ships in `qemu-efi-aarch64`. It lives in the ignored `.deps/` directory, is
+downloaded on the user's machine and has never been committed.
 
 ### 2.2 Grep findings
 

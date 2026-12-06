@@ -31,7 +31,7 @@ check:
 	$(PYTHON) card_desc.py check profiles/ulx5m-m2/profile.json --variant eerie
 	$(PYTHON) card_desc.py map profiles/*/profile.json | diff -u docs/REGISTER_MAP.md -
 	$(PYTHON) tools/gen_card_io.py --check
-	bash -n emu.sh && bash -n deps.sh && bash -n e2e_qemu.sh && bash -n vfu/build.sh && bash -n guest/guest_demo.sh
+	bash -n emu.sh && bash -n deps.sh && bash -n e2e_qemu.sh && bash -n vfu/build.sh && bash -n guest/guest_demo.sh && bash -n guest/chili_demo.sh
 
 deps:
 	./deps.sh

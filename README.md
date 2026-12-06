@@ -61,6 +61,7 @@ python3 button_event.py --mode poll      # the same through the status register
 | Architecture and the CMP protocol | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Register map (generated) | [docs/REGISTER_MAP.md](docs/REGISTER_MAP.md) |
 | Phase 2 plan: the card's own RTL (Verilator) behind the emulator | [docs/ADR-EMU-0002-rtl-backend.md](docs/ADR-EMU-0002-rtl-backend.md) |
+| Phase 2 step 2: the openCologne-PCIE core itself as the card (`--backend chili`: DMA, MSI) | [rtl/chili/README.md](rtl/chili/README.md) |
 
 Every screenshot in `docs/images/` was taken from the running emulator by
 [`tools/capture_docs.py`](tools/capture_docs.py) (`make screenshots`).
@@ -73,7 +74,9 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 | `card.py` | the card process: model + CMP server + HTTP/WebSocket GUI + JSONL log |
 | `card_desc.py` | profile/map loader and validator, reference register model, register map generator |
 | `cmproto.py` | CMP frames (card ↔ model protocol) and a synchronous test client |
-| `vfu/card_vfu.c`, `vfu/build.sh` | vfio-user server (libvfio-user): config space from the profile, BAR0 → CMP, INTx/MSI |
+| `vfu/card_vfu.c`, `vfu/build.sh` | vfio-user server (libvfio-user): config space from the profile, BAR0 → CMP, INTx/MSI; `--cmp-v2`: IDs/BARs from the RTL, BAR2, the card's DMA into guest RAM |
+| `rtl/card_io/` | step 1: the generated `card_io.sv` under Verilator (`--backend rtl`) |
+| `rtl/chili/` | step 2 (GPL-3.0+): the openCologne-PCIE core under Verilator behind the BFM's RC (`--backend chili`) |
 | `gui/` | browser GUI (plain HTML/JS/CSS, no build step) |
 | `guest/` | examples copied into the guest (`/opt/emu`) |
 | `profiles/<board>/` | board profile (IDs, BAR, interrupts, pins), board image and LED/button sprites |
@@ -86,9 +89,10 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 
 ## Limitations
 
-- **MSI** is offered (capability, 1 vector) and raised by the model, but the guest examples use INTx
-  (`uio_pci_generic`); MSI needs a kernel driver.
-- **DMA / bus mastering** is not emulated.
+- **MSI** is offered (capability, 1 vector) and raised by the model, but the model's guest examples use INTx
+  (`uio_pci_generic`). With `--backend chili` the core's own MSI reaches the guest kernel (LitePCIe's `litepcie.ko`).
+- **DMA / bus mastering**: only with `--backend chili` (the core's LitePCIe DMA reads and writes guest RAM); the
+  Python model and `--backend rtl` do no DMA.
 - The vfio-user client in QEMU exists only on **Linux hosts** (QEMU ≥ 10.1.1). Windows and macOS run the
   emulator inside a Linux VM (WSL2, Lima); the browser can be on the host.
 

@@ -1,0 +1,23 @@
+--- a/litepcie/software/user/litepcie_util.c
++++ b/litepcie/software/user/litepcie_util.c
+@@ -370,6 +370,11 @@
+ 
+     signal(SIGINT, intHandler);
+ 
++    /* TASK-6366 (pcie-emulator): LITEPCIE_WARMUP_LOOPS, default 128 as upstream; the RTL emulator runs ~1 ms of
++       simulated time per second, so it checks the data after 2 loops instead of 128. */
++    int64_t warmup_loops = getenv("LITEPCIE_WARMUP_LOOPS") ? atoll(getenv("LITEPCIE_WARMUP_LOOPS")) : 128;
++    printf("warmup loops: %ld\n", (long)warmup_loops);
++
+     printf("\e[1m[> DMA loopback test:\e[0m\n");
+     printf("---------------------\n");
+ 
+@@ -412,7 +417,7 @@
+             if (!buf_rd)
+                 break;
+             /* Skip the first 128 DMA loops. */
+-            if (dma.writer_hw_count < 128*DMA_BUFFER_COUNT)
++            if (dma.writer_hw_count < warmup_loops*DMA_BUFFER_COUNT)
+                 break;
+             /* When running... */
+             if (run) {

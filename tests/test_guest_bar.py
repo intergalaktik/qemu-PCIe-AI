@@ -38,6 +38,12 @@ class TestBar(unittest.TestCase):
         self.assertIn("ctypes.c_uint32", src)
 
 
+# chili_test.py maps the BARs itself — through the VFIO device (vfio-pci, no IOMMU) or sysfs resourceN (SysfsDev,
+# when the kernel has no no-IOMMU VFIO) — and a huge page for DMA, so it imports mmap; its register accesses are
+# single ctypes loads/stores (VfioDev.rd/wr, which SysfsDev inherits), checked below
+OWN_MMAP = {"chili_test.py"}
+
+
 class TestGuestScriptsUseBar(unittest.TestCase):
     """No guest script touches the BAR mmap directly (pack_into/unpack_from, slices, its own mmap)."""
 
@@ -49,12 +55,27 @@ class TestGuestScriptsUseBar(unittest.TestCase):
                 tree = ast.parse(Path(GUEST, name).read_text(encoding="utf-8"))
                 for node in ast.walk(tree):
                     if isinstance(node, ast.Attribute):
-                        self.assertNotIn(node.attr, ("pack_into", "unpack_from", "mmap"), f"{name}:{node.lineno}")
-                    if isinstance(node, (ast.Import, ast.ImportFrom)):
+                        banned = ("pack_into", "unpack_from") + (() if name in OWN_MMAP else ("mmap",))
+                        self.assertNotIn(node.attr, banned, f"{name}:{node.lineno}")
+                    if isinstance(node, (ast.Import, ast.ImportFrom)) and name not in OWN_MMAP:
                         mods = [a.name for a in node.names] + [getattr(node, "module", None) or ""]
                         self.assertNotIn("mmap", mods, f"{name}:{node.lineno} imports mmap")
                     if isinstance(node, ast.Constant) and isinstance(node.value, str):
                         self.assertNotIn("resource0", node.value, f"{name}:{node.lineno} opens BAR0 itself")
+
+
+    def test_chili_test_registers_are_ctypes(self):
+        """chili_test.VfioDev: BAR registers only through ctypes integers on the VFIO mapping."""
+        tree = ast.parse(Path(GUEST, "chili_test.py").read_text(encoding="utf-8"))
+        cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "VfioDev")
+        for fn in (n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name in ("rd", "wr")):
+            src = ast.unparse(fn)
+            self.assertIn("ctypes.c_uint", src)
+            self.assertNotIn("self.mm[bar][", src, "no slice of the BAR mapping")
+        sysfs = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "SysfsDev")
+        self.assertEqual([b.id for b in sysfs.bases], ["VfioDev"])
+        self.assertFalse({"rd", "wr"} & {n.name for n in sysfs.body if isinstance(n, ast.FunctionDef)},
+                         "SysfsDev keeps VfioDev's ctypes rd/wr")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,6 @@
+run/
+a7rc_emu/a7rc_check.cpp
+a7rc_emu/a7rc_check.h
+a7rc_emu/ep_dma.h
+a7rc_emu/ep_msi.h
+a7rc_emu/litepcie_host.h

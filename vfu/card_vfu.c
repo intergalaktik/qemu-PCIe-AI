@@ -15,6 +15,14 @@
  *     libvfio-user does not read, so the unmask never arrives: the mask is therefore also lifted
  *     when the level drops to 0 (the guest cleared the event) and when the guest clears
  *     Command.INTX_DISABLE (uio_pci_generic re-enabling INTx after its handler ran).
+ *
+ * CMP v2 (--cmp-v2, the card's own RTL: rtl_sim --top chili, ADR-EMU-0002 §4.0): the IDs, class, BAR sizes and
+ * the MSI capability come from the RTL in the HELLO answer; BAR2 is a second region; the guest's Command
+ * register (Memory Space / Bus Master Enable) goes to the RTL as CFG_WR; the RTL's Vendor-Specific capability
+ * (its link counters) is passed through; the card's bus-master traffic arrives as DMA_RD/DMA_WR frames and is
+ * served from guest RAM with vfu_addr_to_sgl() + vfu_sgl_get() (QEMU shares it: memory-backend-memfd,share=on).
+ * DMA frames are served at once, also while a read waits for its RD_RESP (the card may need guest RAM before it
+ * can answer; its earlier posted writes must be in guest RAM before the read's data is seen, PCIe 2.1 §2.4.1).
  */
 #define _GNU_SOURCE
 #include <errno.h>
@@ -27,6 +35,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/uio.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 #include <time.h>
@@ -41,8 +51,12 @@
 enum {
     CMP_RD = 0x01, CMP_WR = 0x02, CMP_RD_RESP = 0x81, CMP_IRQ = 0x10,
     CMP_IRQ_MODE = 0x11, CMP_RESET = 0x20, CMP_HELLO = 0x30,
+    CMP_CFG_RD = 0x40, CMP_CFG_WR = 0x41, CMP_CFG_RD_RESP = 0xC0,
+    CMP_DMA_RD = 0x50, CMP_DMA_WR = 0x51, CMP_DMA_RD_RESP = 0xD0,
 };
 #define CMP_VERSION 1
+#define CMP_VERSION2 2
+#define DMA_MAX 4096                    /* the largest DMA frame (a MRd of up to 4 KB) */
 
 typedef struct __attribute__((packed)) {
     uint8_t type, bar, size, flags;
@@ -70,6 +84,11 @@ static uint8_t msi_pos;
 static vfu_ctx_t *ctx;
 static bool has_intx, has_msi;
 static uint64_t bar0_size = 0x1000;
+static uint64_t bar2_size;              /* v2: BAR2 (chili Burst PIO), 0 = none */
+static bool v2;                         /* CMP v2: the card's RTL behind rtl_sim */
+static uint16_t cmd_sent = 0xFFFF;      /* v2: Command bits last sent to the RTL */
+static uint8_t vsc_pos, vsc_rtl;        /* v2: Vendor-Specific capability here and in the RTL */
+static uint64_t dma_rd_n, dma_wr_n, dma_bad;
 
 static void debug(const char *fmt, ...)
 {
@@ -88,17 +107,27 @@ static void die(const char *msg)
     exit(1);
 }
 
-static void cmp_send(uint8_t type, uint8_t size, uint64_t addr, uint64_t data, uint32_t sq)
+static void write_all(const void *buf, size_t n)
 {
-    cmp_t k = { .type = type, .bar = 0, .size = size, .seq = sq, .addr = addr, .data = data };
-    const char *p = (const char *)&k;
-    size_t n = sizeof k;
+    const char *p = buf;
     while (n) {
         ssize_t r = write(cmp_fd, p, n);
         if (r < 0 && errno == EINTR) continue;
         if (r <= 0) die("CMP write");
         p += r; n -= (size_t)r;
     }
+}
+
+static void cmp_send_ex(uint8_t type, uint8_t bar, uint8_t size, uint8_t flags, uint64_t addr, uint64_t data,
+                        uint32_t sq)
+{
+    cmp_t k = { .type = type, .bar = bar, .size = size, .flags = flags, .seq = sq, .addr = addr, .data = data };
+    write_all(&k, sizeof k);
+}
+
+static void cmp_send(uint8_t type, uint8_t size, uint64_t addr, uint64_t data, uint32_t sq)
+{
+    cmp_send_ex(type, 0, size, 0, addr, data, sq);
 }
 
 static int cmp_recv(cmp_t *k)
@@ -113,6 +142,81 @@ static int cmp_recv(cmp_t *k)
         p += r; n -= (size_t)r;
     }
     return 0;
+}
+
+static void read_all(void *buf, size_t n)
+{
+    char *p = buf;
+    while (n) {
+        ssize_t r = read(cmp_fd, p, n);
+        if (r < 0 && errno == EINTR) continue;
+        if (r == 0) { fprintf(stderr, "card_vfu: the model closed CMP\n"); exit(0); }
+        if (r < 0) die("CMP read");
+        p += r; n -= (size_t)r;
+    }
+}
+
+/* ---- v2: the card's DMA into guest RAM. Only through memory QEMU shares with us (vfu_sgl_get); a
+ *      vfu_sgl_read/write would message QEMU, which is blocked in our region access -> deadlock */
+static int dma_access(uint64_t addr, void *buf, size_t len, bool is_write)
+{
+    enum { MAX_SG = 8 };
+    dma_sg_t *sg = alloca(dma_sg_size() * MAX_SG);
+    struct iovec iov[MAX_SG];
+    int n = vfu_addr_to_sgl(ctx, (vfu_dma_addr_t)addr, len, sg, MAX_SG, is_write ? PROT_WRITE : PROT_READ);
+    if (n <= 0 || n > MAX_SG) return -1;
+    if (vfu_sgl_get(ctx, sg, iov, (size_t)n, 0) < 0) return -1;
+    size_t done = 0;
+    for (int i = 0; i < n && done < len; i++) {
+        size_t m = iov[i].iov_len < len - done ? iov[i].iov_len : len - done;
+        if (is_write) memcpy(iov[i].iov_base, (char *)buf + done, m);
+        else memcpy((char *)buf + done, iov[i].iov_base, m);
+        done += m;
+    }
+    vfu_sgl_put(ctx, sg, iov, (size_t)n);
+    return done == len ? 0 : -1;
+}
+
+/* A DMA frame from the card (its payload, if any, still in the socket) */
+static void handle_dma(const cmp_t *k)
+{
+    static uint8_t buf[DMA_MAX];
+    size_t len = (size_t)k->data;
+    if (len > DMA_MAX) { fprintf(stderr, "card_vfu: DMA frame of %zu bytes\n", len); exit(1); }
+    if (k->type == CMP_DMA_WR) {
+        read_all(buf, len);
+        dma_wr_n++;
+        if (!ctx || dma_access(k->addr, buf, len, true) < 0) {
+            dma_bad++;
+            fprintf(stderr, "card_vfu: DMA write to unmapped guest address %#llx (%zu B) dropped\n",
+                    (unsigned long long)k->addr, len);
+        }
+    } else {
+        dma_rd_n++;
+        if (ctx && dma_access(k->addr, buf, len, false) == 0) {
+            cmp_send_ex(CMP_DMA_RD_RESP, 0, 0, 0, k->addr, len, k->seq);
+            write_all(buf, len);
+        } else {
+            dma_bad++;
+            fprintf(stderr, "card_vfu: DMA read from unmapped guest address %#llx (%zu B): UR\n",
+                    (unsigned long long)k->addr, len);
+            cmp_send_ex(CMP_DMA_RD_RESP, 0, 0, 1, k->addr, len, k->seq);
+        }
+    }
+}
+
+static bool is_dma(const cmp_t *k) { return k->type == CMP_DMA_RD || k->type == CMP_DMA_WR; }
+
+/* Waits for the answer to request `s`: DMA frames are served at once, IRQ frames queued */
+static cmp_t wait_answer(uint8_t type, uint32_t s)
+{
+    for (;;) {
+        cmp_t k;
+        cmp_recv(&k);
+        if (k.type == type && k.seq == s) return k;
+        if (is_dma(&k)) { handle_dma(&k); continue; }
+        if (queue_n < QUEUE_MAX) queue[queue_n++] = k;
+    }
 }
 
 /* ---- interrupts */
@@ -167,6 +271,7 @@ static void msi_refresh(void)
 
 static void handle_frame(const cmp_t *k)
 {
+    if (is_dma(k)) { handle_dma(k); return; }
     if (k->type != CMP_IRQ) return;
     if (k->addr == 0) {
         if (has_msi && msi_enabled()) { msi_pending++; msi_refresh(); }
@@ -197,14 +302,26 @@ static void msi_state(vfu_ctx_t *c, uint32_t start, uint32_t count, bool mask)
     debug("MSI %s", mask ? "masked" : "unmasked");
 }
 
-/* ---- BAR0 */
-static ssize_t bar0(vfu_ctx_t *c, char *const buf, size_t count, loff_t off, const bool is_write)
+/* ---- v2: the guest's Command register to the RTL (Memory Space, Bus Master Enable) */
+static void report_cmd(void)
 {
-    (void)c;
-    if (off < 0 || (uint64_t)off > bar0_size || count > bar0_size - (uint64_t)off) {
+    if (!v2 || !ctx) return;
+    uint16_t cmd = *(uint16_t *)((uint8_t *)vfu_pci_get_config_space(ctx) + 4) & 0x0006;
+    if (cmd != cmd_sent) {
+        cmd_sent = cmd;
+        debug("Command -> RTL: %#x", cmd);
+        cmp_send_ex(CMP_CFG_WR, 0, 2, 0, 4, cmd, ++seq);
+    }
+}
+
+/* ---- BARs */
+static ssize_t bar_access(uint8_t bar, uint64_t size, char *const buf, size_t count, loff_t off, const bool is_write)
+{
+    if (off < 0 || (uint64_t)off > size || count > size - (uint64_t)off) {
         errno = EINVAL;
         return -1;
     }
+    report_cmd();
     report_mode();
     size_t done = 0;
     while (done < count) {
@@ -215,19 +332,61 @@ static ssize_t bar0(vfu_ctx_t *c, char *const buf, size_t count, loff_t off, con
         uint64_t v = 0;
         if (is_write) {
             memcpy(&v, buf + done, size);
-            cmp_send(CMP_WR, (uint8_t)size, o, v, ++seq);
+            cmp_send_ex(CMP_WR, bar, (uint8_t)size, 0, o, v, ++seq);
         } else {
             uint32_t s = ++seq;
-            cmp_send(CMP_RD, (uint8_t)size, o, 0, s);
-            for (;;) {
-                cmp_t k;
-                cmp_recv(&k);
-                if (k.type == CMP_RD_RESP && k.seq == s) { v = k.data; break; }
-                if (queue_n < QUEUE_MAX) queue[queue_n++] = k;
-            }
+            cmp_send_ex(CMP_RD, bar, (uint8_t)size, 0, o, 0, s);
+            v = wait_answer(CMP_RD_RESP, s).data;
             memcpy(buf + done, &v, size);
         }
         done += size;
+    }
+    handle_queue();
+    return (ssize_t)count;
+}
+
+static ssize_t bar0(vfu_ctx_t *c, char *const buf, size_t count, loff_t off, const bool is_write)
+{
+    (void)c;
+    return bar_access(0, bar0_size, buf, count, off, is_write);
+}
+
+static ssize_t bar2(vfu_ctx_t *c, char *const buf, size_t count, loff_t off, const bool is_write)
+{
+    (void)c;
+    return bar_access(2, bar2_size, buf, count, off, is_write);
+}
+
+/* ---- v2: config space outside the header and the library's capabilities: the RTL's Vendor-Specific capability
+ *      (its link counters, read and cleared by ep-link-test) and the extended space; the rest reads 0 */
+static ssize_t cfg_cb(vfu_ctx_t *c, char *const buf, size_t count, loff_t off, const bool is_write)
+{
+    (void)c;
+    int64_t rtl = -1;
+    if (vsc_pos && off >= vsc_pos && off + (loff_t)count <= vsc_pos + 16) rtl = vsc_rtl + (off - vsc_pos);
+    else if (off >= 0x100) rtl = off;
+    if (rtl < 0) {
+        if (!is_write) memset(buf, 0, count);
+        return (ssize_t)count;
+    }
+    for (size_t i = 0; i < count;) {
+        size_t n = count - i >= 4 && !((rtl + i) & 3) ? 4 : (count - i >= 2 && !((rtl + i) & 1) ? 2 : 1);
+        if (is_write) {
+            uint64_t v = 0;
+            memcpy(&v, buf + i, n);
+            cmp_send_ex(CMP_CFG_WR, 0, (uint8_t)n, 0, (uint64_t)(rtl + i), v, ++seq);
+        } else {
+            uint32_t s = ++seq;
+            cmp_send_ex(CMP_CFG_RD, 0, (uint8_t)n, 0, (uint64_t)(rtl + i), 0, s);
+            uint64_t v = wait_answer(CMP_CFG_RD_RESP, s).data;
+            memcpy(buf + i, &v, n);
+        }
+        i += n;
+    }
+    /* the capability's ID and next pointer are the library's chain, not the RTL's */
+    if (!is_write && vsc_pos && off < vsc_pos + 2 && off >= vsc_pos) {
+        uint8_t *cs = (uint8_t *)vfu_pci_get_config_space(ctx);
+        for (loff_t o = off; o < vsc_pos + 2 && o < off + (loff_t)count; o++) buf[o - off] = (char)cs[o];
     }
     handle_queue();
     return (ssize_t)count;
@@ -265,7 +424,8 @@ int main(int argc, char **argv)
         {"vfu", 1, 0, 's'}, {"cmp", 1, 0, 'k'}, {"vid", 1, 0, 'V'}, {"did", 1, 0, 'D'},
         {"rev", 1, 0, 'r'}, {"class", 1, 0, 'c'}, {"ssvid", 1, 0, 'S'}, {"ssid", 1, 0, 'I'},
         {"bar0", 1, 0, 'b'}, {"intx", 0, 0, 'x'}, {"msi", 0, 0, 'm'}, {"speed", 1, 0, 'g'},
-        {"width", 1, 0, 'w'}, {"verbose", 0, 0, 'v'}, {0, 0, 0, 0}};
+        {"width", 1, 0, 'w'}, {"verbose", 0, 0, 'v'}, {"cmp-v2", 0, 0, '2'}, {"bar2", 1, 0, 'B'},
+        {0, 0, 0, 0}};
     int c;
     while ((c = getopt_long(argc, argv, "", o, NULL)) != -1) {
         switch (c) {
@@ -283,9 +443,11 @@ int main(int argc, char **argv)
         case 'g': speed = parse_num(optarg); break;
         case 'w': width = parse_num(optarg); break;
         case 'v': verbose = true; break;
+        case '2': v2 = true; break;
+        case 'B': bar2_size = parse_num(optarg); break;
         default:
             fprintf(stderr, "usage: %s --vfu SOCK --cmp SOCK [--vid --did --rev --class --ssvid --ssid "
-                            "--bar0 --intx --msi --speed 1|2 --width N -v]\n", argv[0]);
+                            "--bar0 --bar2 --intx --msi --speed 1|2 --width N --cmp-v2 -v]\n", argv[0]);
             return 2;
         }
     }
@@ -307,13 +469,45 @@ int main(int argc, char **argv)
     if (strlen(cmp_sock) >= sizeof a.sun_path) { fprintf(stderr, "card_vfu: --cmp path too long\n"); return 2; }
     snprintf(a.sun_path, sizeof a.sun_path, "%s", cmp_sock);
     if (connect(cmp_fd, (struct sockaddr *)&a, sizeof a) < 0) die("CMP connect");
-    cmp_send(CMP_HELLO, 0, CMP_VERSION, (vid << 16) | did, 0);
+    cmp_send(CMP_HELLO, 0, v2 ? CMP_VERSION2 : CMP_VERSION, (vid << 16) | did, 0);
     cmp_t k;
     cmp_recv(&k);
-    if (k.type != CMP_HELLO || k.addr != CMP_VERSION || k.data != ((vid << 16) | did)) {
-        fprintf(stderr, "card_vfu: CMP hello does not match (type %#x ver %llu id %#llx)\n",
-                k.type, (unsigned long long)k.addr, (unsigned long long)k.data);
+    if (k.type != CMP_HELLO || k.addr != (v2 ? CMP_VERSION2 : CMP_VERSION) || k.data != ((vid << 16) | did)) {
+        fprintf(stderr, "card_vfu: CMP hello does not match (type %#x ver %llu id %#llx; asked for %04llx:%04llx)\n",
+                k.type, (unsigned long long)k.addr, (unsigned long long)k.data,
+                (unsigned long long)vid, (unsigned long long)did);
         return 1;
+    }
+    uint64_t rtl_class = 0, rtl_subsys = 0;
+    if (v2) {
+        /* the RTL's BAR sizes, MSI capability, class/revision, subsystem and Vendor-Specific capability: the
+         * profile cannot drift from the bitstream's RTL (ADR-EMU-0002 §4.2) */
+        cmp_t b, c;
+        cmp_recv(&b);
+        cmp_recv(&c);
+        if (b.type != CMP_HELLO || c.type != CMP_HELLO) { fprintf(stderr, "card_vfu: CMP v2 hello incomplete\n"); return 1; }
+        if ((bar0_size != 0x1000 && bar0_size != b.addr) || (bar2_size && bar2_size != b.data)) {
+            fprintf(stderr, "card_vfu: the profile's BARs (%#llx, %#llx) differ from the RTL's (%#llx, %#llx)\n",
+                    (unsigned long long)bar0_size, (unsigned long long)bar2_size,
+                    (unsigned long long)b.addr, (unsigned long long)b.data);
+            return 1;
+        }
+        bar0_size = b.addr;
+        bar2_size = b.data;
+        has_msi = b.flags != 0;
+        has_intx = false;                       /* the core has no INTx */
+        rtl_class = c.addr >> 32;
+        rtl_subsys = c.addr & 0xFFFFFFFF;
+        vsc_rtl = (uint8_t)(c.data >> 8);
+        rev = rtl_class & 0xFF;
+        class_code = rtl_class >> 8;
+        ssvid = rtl_subsys & 0xFFFF;
+        ssid = rtl_subsys >> 16;
+        fprintf(stderr, "card_vfu: CMP v2: RTL %04llx:%04llx class %06llx rev %02llx subsystem %04llx:%04llx, BAR0 %llu KiB, "
+                "BAR2 %llu KiB, MSI %s, VSC at %#x\n", (unsigned long long)vid, (unsigned long long)did,
+                (unsigned long long)class_code, (unsigned long long)rev, (unsigned long long)ssvid,
+                (unsigned long long)ssid, (unsigned long long)(bar0_size >> 10), (unsigned long long)(bar2_size >> 10),
+                has_msi ? "yes" : "no", vsc_rtl);
     }
 
     ctx = vfu_create_ctx(VFU_TRANS_SOCK, vfu_sock, LIBVFIO_USER_FLAG_ATTACH_NB, NULL, VFU_DEV_TYPE_PCI);
@@ -324,6 +518,8 @@ int main(int argc, char **argv)
     vfu_pci_config_space_t *cfg = vfu_pci_get_config_space(ctx);
     cfg->hdr.rid = (uint8_t)rev;
     cfg->hdr.intr.ipin = has_intx ? 1 : 0;      /* INTA# */
+    if (v2 && vfu_setup_region(ctx, VFU_PCI_DEV_CFG_REGION_IDX, 4096, cfg_cb, VFU_REGION_FLAG_RW, NULL, 0, -1, 0) < 0)
+        die("config region");
 
     /* capability chain as on the card: PM -> (MSI) -> PCIe */
     struct pmcap pm = { .hdr.id = PCI_CAP_ID_PM, .pc.vs = 3 };
@@ -338,16 +534,27 @@ int main(int argc, char **argv)
     px.pxlcap.stuff = (uint32_t)(speed & 0xF) | (uint32_t)((width & 0x3F) << 4);
     px.pxls.stuff = (uint16_t)((speed & 0xF) | ((width & 0x3F) << 4));
     if (vfu_pci_add_capability(ctx, 0, 0, &px) < 0) die("PCIe cap");
+    if (v2 && vsc_rtl) {
+        /* the RTL's Vendor-Specific capability (16 bytes: link counters), every access forwarded (cfg_cb) */
+        uint8_t vsc[16] = { PCI_CAP_ID_VNDR, 0, 16, 1 };
+        ssize_t p = vfu_pci_add_capability(ctx, 0, VFU_CAP_FLAG_CALLBACK, vsc);
+        if (p < 0) die("VSC cap");
+        vsc_pos = (uint8_t)p;
+    }
 
     if (vfu_setup_region(ctx, VFU_PCI_DEV_BAR0_REGION_IDX, bar0_size, bar0,
                          VFU_REGION_FLAG_RW | VFU_REGION_FLAG_MEM, NULL, 0, -1, 0) < 0)
         die("BAR0");
+    if (bar2_size && vfu_setup_region(ctx, VFU_PCI_DEV_BAR2_REGION_IDX, bar2_size, bar2,
+                                      VFU_REGION_FLAG_RW | VFU_REGION_FLAG_MEM, NULL, 0, -1, 0) < 0)
+        die("BAR2");
     if (vfu_setup_device_nr_irqs(ctx, VFU_DEV_INTX_IRQ, has_intx ? 1 : 0) < 0) die("INTx");
     if (vfu_setup_device_nr_irqs(ctx, VFU_DEV_MSI_IRQ, has_msi ? 1 : 0) < 0) die("MSI");
     if (has_intx) vfu_setup_irq_state_callback(ctx, VFU_DEV_INTX_IRQ, intx_state);
     if (has_msi) vfu_setup_irq_state_callback(ctx, VFU_DEV_MSI_IRQ, msi_state);
     if (vfu_setup_device_reset_cb(ctx, reset_cb) < 0) die("reset cb");
-    /* vfio-user requires DMA support for the QEMU client; the card itself does no DMA */
+    /* vfio-user requires DMA support for the QEMU client. v1 models do no DMA; with v2 the RTL's DMA is served
+     * by dma_access() through these registrations (the callbacks only need to exist for vfu_sgl_get) */
     if (vfu_setup_device_dma(ctx, 64, no_dma, no_dma) < 0) die("DMA");
     if (vfu_realize_ctx(ctx) < 0) die("vfu_realize_ctx");
 
@@ -383,11 +590,14 @@ int main(int argc, char **argv)
                 }
                 die("vfu_run_ctx");
             }
+            report_cmd();
             report_mode();
             intx_refresh();
             msi_refresh();
         }
     }
+    if (v2) fprintf(stderr, "card_vfu: DMA %llu reads, %llu writes, %llu to unmapped addresses\n",
+                    (unsigned long long)dma_rd_n, (unsigned long long)dma_wr_n, (unsigned long long)dma_bad);
     vfu_destroy_ctx(ctx);
     return 0;
 }

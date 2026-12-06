@@ -5,6 +5,10 @@
 #   (WebSocket, like the GUI) -> the guest gets INTx (uio_pci_generic) -> second click -> the guest sees the
 #   event through the status register.
 #   ./e2e_qemu.sh OUT_DIR [--profile pcie|m2] [--variant eerie]      (3–10 min under TCG)
+#   ./e2e_qemu.sh OUT_DIR --backend chili   the openCologne-PCIE core's RTL: lspci, the lab's ep-link-test (BAR2 and
+#                                           BAR0), chili_test.py (PIO, Burst PIO), LitePCIe's litepcie.ko + dma_test
+#                                           (DMA + MSI), doorbell MSI, BME,
+#                                           the RTL witness log and the spec checker (15–40 min under TCG)
 # Exit code 0 = every check PASS. Markers are matched only at the start of a console line, so the text of a
 # failing command echoed by the shell can never count as a pass.
 # E2E_EMU=<program> replaces emu.sh (tests/test_e2e_verdict.py uses a stub that replays recorded consoles).
@@ -34,6 +38,62 @@ RES=$OUT/e2e_result.txt
 ok() { echo "PASS $*" | tee -a "$RES"; }
 bad() { echo "FAIL $*" | tee -a "$RES"; }
 T0=$SECONDS
+case " $* " in *" --backend chili "*|*" --pozadina chili "*) CHILI=1 ;; *) CHILI=0 ;; esac
+if [ "$CHILI" = 1 ]; then
+    if wait_for "EMU: LSPCI_END" 2400; then ok "guest booted and lspci finished ($((SECONDS - T0)) s)"; else bad "guest did not reach lspci"; fi
+    wait_for "EMU: EPLT_B2 rc=" 900 && { has "EMU: EPLT_B2 rc=0" && ok "ep-link-test -b 2 (Burst PIO, the lab's b2 profile) rc=0" || bad "ep-link-test -b 2"; } || bad "ep-link-test -b 2 did not end"
+    wait_for "EMU: EPLT_B0 rc=" 900 && { has "EMU: EPLT_B0 rc=0" && ok "ep-link-test -b 0 (firmware PIO) rc=0" || bad "ep-link-test -b 0"; } || bad "ep-link-test -b 0 did not end"
+    wait_for "EMU: (CHILI_PIO_OK|CHILI_PIO_FAIL)" 1800 || true
+    for t in id pio burst; do has "TEST $t: PASS" && ok "chili_test.py $t (sysfs, no driver)" || bad "chili_test.py $t"; done
+    wait_for "EMU: (LITEPCIE_BOUND|LITEPCIE_NO_DEV|LITEPCIE_MISSING)" 300 && has "EMU: LITEPCIE_BOUND litepcie" \
+        && ok "LitePCIe's litepcie.ko bound to 1397:cc00, /dev/litepcie0" || bad "litepcie.ko did not bind"
+    wait_for "EMU: LP_SCRATCH rc=" 600 && has "EMU: LP_SCRATCH rc=0" && ok "litepcie_util scratch_test rc=0" || bad "litepcie_util scratch_test"
+    # dma_test: rows checked after the warm-up loops, 0 errors, MSIs counted by the guest kernel during it
+    if wait_for "EMU: LP_DMA_TEST " $(( ${LP_T:-300} + 600 )); then
+        L=$(tr -d '\r' <"$K" | grep -a "^EMU: LP_DMA_TEST " | tail -1)
+        echo "INFO $L" >>"$RES"
+        v() { sed -n "s/.* $1=\([0-9-]*\).*/\1/p" <<<"$L"; }
+        [ "$(v checked_rows)" -gt 0 ] && [ "$(v errors)" = 0 ] && ok "litepcie_util dma_test: $(v rx_buffers) RX buffers, $(v checked_rows) rows checked, 0 errors" \
+            || bad "litepcie_util dma_test ($L)"
+        [ "$(v msi)" -gt 0 ] && ok "MSI in the guest during dma_test: $(v msi) (litepcie IRQ handler, /proc/interrupts)" || bad "no MSI during dma_test"
+    else bad "litepcie_util dma_test did not end"; fi
+    wait_for "EMU: (CHILI_MSI_OK|CHILI_MSI_FAIL)" 900 || true
+    for t in doorbell bme; do has "TEST $t: PASS" && ok "chili_test.py $t (MSI counted by the kernel)" || bad "chili_test.py $t"; done
+    wait_for "EMU: DEMO_END" 120 || true
+    for _ in $(seq 90); do kill -0 $EPID 2>/dev/null || break; sleep 2; done
+    kill $EPID 2>/dev/null; wait $EPID 2>/dev/null
+    for _ in $(seq 60); do pgrep -f "$OUT/log/chili-.*jsonl" >/dev/null || break; sleep 1; done
+    W=$(ls -t "$OUT"/log/chili-*.jsonl 2>/dev/null | head -1)
+    python3 - "${W:-/dev/null}" "${W%.jsonl}.rtl_sim.log" "$K" >>"$RES" <<'PYEOF'
+import json, re, sys
+z = [json.loads(r) for r in open(sys.argv[1], encoding="utf-8") if r.strip()]
+try:
+    log = open(sys.argv[2], encoding="utf-8", errors="replace").read()
+except OSError:
+    log = ""
+k = open(sys.argv[3], encoding="utf-8", errors="replace").read().replace("\r", "")
+n = lambda op: sum(1 for x in z if x.get("op") == op)
+print(f"INFO witness {sys.argv[1]}: {len(z)} records; rd {n('rd')}, wr {n('wr')}, cfg_rd {n('cfg_rd')}, cfg_wr {n('cfg_wr')}, "
+      f"dma_rd {n('dma_rd')}, dma_wr {n('dma_wr')}, msi {n('msi')}, doorbell markers {n('msi_marker')}")
+lspci = re.findall(r"^(?:\S+ login: )?[0-9a-f]{2}:[0-9a-f]{2}\.[0-7] .*\[1397:cc00\].*$", k, re.M)
+print("INFO lspci: " + (lspci[0].strip() if lspci else "—"))
+print(("PASS" if lspci else "FAIL") + " lspci in the guest shows 1397:cc00 (IDs from the RTL)")
+print(("PASS" if n("dma_rd") and n("dma_wr") else "FAIL") + " witness: the RTL's DMA reached guest RAM (dma_rd and dma_wr)")
+km = re.findall(r"^EMU: MSI_GUEST (\d+)", k, re.M)
+print(("PASS" if n("msi") and km and int(km[-1]) > 0 else "FAIL")
+      + f" MSI: {n('msi')} MSI MWr of the RTL intercepted by the RC model, guest kernel counted {km[-1] if km else '—'} (litepcie)")
+m = re.search(r"Checker: (\d+) rules, (\d+) violations", log)
+print(("PASS" if m and m.group(2) == "0" else "FAIL") + f" spec checker: {m.group(0) if m else 'no table (rtl_sim did not end cleanly)'}")
+print(("PASS" if "rtl_sim chili: PASS" in log else "FAIL") + " rtl_sim chili ended with 0 errors")
+for line in re.findall(r"^===> rtl_sim chili: .*(?:MMIO|ms/s).*$", log, re.M):
+    print("INFO " + line.strip())
+PYEOF
+    FAIL=0
+    grep -q '^FAIL' "$RES" && FAIL=1
+    [ "$(grep -c '^PASS' "$RES")" -ge 15 ] || FAIL=1
+    echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES"
+    exit $FAIL
+fi
 if wait_for "EMU: LSPCI_END" 1500; then ok "guest booted and lspci finished ($((SECONDS - T0)) s)"; else bad "guest did not reach lspci"; fi
 # EMU_NET=user opens the guest's path to the host on purpose: then the probe must get through (proves it works)
 if [ "${EMU_NET:-restrict}" = user ]; then

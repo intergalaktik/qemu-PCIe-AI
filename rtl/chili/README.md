@@ -21,14 +21,16 @@ repository: they are built here from the user's checkout.
 
 ```
 git clone --recursive https://github.com/chili-chips/openCologne-PCIE.git chili
-git -C chili checkout 50c0fb7 && git -C chili submodule update --init --recursive
-make -C rtl/chili prepare CHILI=$PWD/chili     # PLUS_DMA = 1'b1 in chili/2.rtl/top_pkg.sv (upstream: 1'b0)
+git -C chili checkout 3b796bd && git -C chili submodule update --init --recursive
+make -C rtl/chili prepare CHILI=$PWD/chili     # PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO, PLUS_DMA = 1'b1 (upstream: 0/0/0)
 make -C rtl/chili CHILI=$PWD/chili             # Verilator from PATH, or OSS=<oss-cad-suite bin dir>
-cat rtl/chili/run/BUILD_INFO                   # commit, PLUS_DMA, firmware sha256, BFM commit
+cat rtl/chili/run/BUILD_INFO                   # commit, PLUS_* options, firmware sha256, BFM commit
 ```
 
-Without `CHILI` the build stops with that hint, and with `PLUS_DMA = 1'b0` it stops and names `make prepare` (the
-DMA and MSI tests need the core's DMA). `prepare` is the only change made to the checkout. The build also writes
+Without `CHILI` the build stops with that hint, and with any of `PLUS_EDUBOS5`, `PLUS_BAR2_BURSTPIO`, `PLUS_DMA`
+at `1'b0` it stops and names `make prepare`. Since chili `842cb44` (2026-12-07) upstream builds without the CPU,
+BAR2 and DMA (all three 0); the emulator needs all three: the firmware answers BAR0 and the doorbell, BAR2 is
+Burst PIO, the DMA and MSI tests need the DMA. `prepare` is the only change made to the checkout. The build also writes
 into the checkout (`5.sim/obj/verilator_rtl_emu`) and symlinks the BFM's checker sources into `a7rc_emu/`
 (ignored by git). `emu.sh --backend chili` rebuilds when `CHILI` is set and otherwise uses the built `run/` as it is.
 
@@ -39,6 +41,11 @@ The build calls the checkout's own `5.sim/Makefile` (`EP=rtl IFACE=pipe CPU=rtl`
 Used on 2026-12-06 (TASK-6366): branch `emu-50c0fb7-dma` = chili `50c0fb7` (origin/main; the H bit of TASK-6363 is
 `50c0fb7` + a PHY-only TX_AMP patch, which is below the PIPE) + `PLUS_DMA = 1'b1` in `2.rtl/top_pkg.sv` (what
 `make prepare` does; the DMA is off by default upstream). BFM `c823923`.
+
+Used since 2026-12-08 (TASK-6384): branch `emu-3b796bd` = chili `3b796bd` (origin/main 2026-12-08: Hot Reset and
+Disabled, TL.MALFORMED per DW, eduBOS5 `soc_if`) + `PLUS_EDUBOS5 = PLUS_BAR2_BURSTPIO = PLUS_DMA = 1'b1` (`make
+prepare`, commit `6104efc`). BFM `e79f3b1` (the checkout's submodule; its spec checker now has 67 rules).
+`firmware.hex` is byte-identical to the 50c0fb7 one (sha256 3572744…).
 
 ## The guest's driver: LitePCIe's litepcie.ko
 

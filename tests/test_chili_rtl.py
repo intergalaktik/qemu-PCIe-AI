@@ -6,7 +6,7 @@ bytearray. The guest's own tests (guest/chili_test.py) run unchanged over it.
 
   python3 -m unittest -v tests.test_chili_rtl          (about 1 min; skipped when rtl/chili/run/Vtb is not built)
 
-Build first: make -C rtl/chili CHILI=<openCologne-PCIE checkout with PLUS_DMA = 1>."""
+Build first: make -C rtl/chili CHILI=<openCologne-PCIE checkout after make prepare (PLUS_EDUBOS5/BAR2/DMA = 1)>."""
 import json, os, shutil, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

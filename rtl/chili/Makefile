@@ -3,10 +3,11 @@
 # rtl_sim --top chili (ADR-EMU-0002 step 2): the chili openCologne-PCIE EP RTL under Verilator, at its PIPE,
 # behind the BFM's RC model (pcieVHost, VProc node 2), whose program is a7rc_emu/VUserMain2.cpp (CMP v2 server).
 #
-#   git clone --recursive https://github.com/chili-chips/openCologne-PCIE.git <dir>; git -C <dir> checkout 50c0fb7
-#   make prepare CHILI=<dir>                      set PLUS_DMA = 1'b1 in the checkout (upstream ships 1'b0)
+#   git clone --recursive https://github.com/chili-chips/openCologne-PCIE.git <dir>; git -C <dir> checkout 3b796bd
+#   make prepare CHILI=<dir>                      set PLUS_EDUBOS5, PLUS_BAR2_BURSTPIO and PLUS_DMA = 1'b1 in the
+#                                                 checkout (upstream ships 0/0/0 since 842cb44: no CPU, no BAR2, no DMA)
 #   make CHILI=<dir>                              build obj/Vtb and the run directory run/
-#   make check CHILI=<dir>                        the checkout's commit and PLUS_DMA, as the run will use them
+#   make check CHILI=<dir>                        the checkout's commit and PLUS_* options, as the run will use them
 #
 # The RTL, the firmware image (4.build/sw_build/firmware.hex) and the BFM are the checkout's, unchanged: the
 # build calls the checkout's own 5.sim/Makefile (EP=rtl, IFACE=pipe, CPU=rtl), only with A7RC_DIR pointing here,
@@ -39,14 +40,17 @@ chili-ok:
 	    echo "rtl/chili: CHILI=$(CHILI) is not an openCologne-PCIE checkout with its submodules" \
 	         "(no 2.rtl/top_pkg.sv or 5.sim/vip/openPCIE_BFM; git submodule update --init --recursive)" >&2; exit 2; fi
 
-# the emulator's DMA and MSI tests need the core's DMA, which upstream builds without
+# the emulator needs the firmware CPU (BAR0, doorbell), BAR2 Burst PIO and the DMA (DMA and MSI tests);
+# upstream builds none of them since 842cb44 (2026-12-07): defaults PLUS_EDUBOS5 / PLUS_BAR2_BURSTPIO / PLUS_DMA = 0
+PLUS_NEEDED = PLUS_EDUBOS5 PLUS_BAR2_BURSTPIO PLUS_DMA
 dma-ok: chili-ok
-	@grep -q "PLUS_DMA = 1'b1" "$(TOP_PKG)" || { \
-	    echo "rtl/chili: $(TOP_PKG) has PLUS_DMA = 1'b0; run: make -C rtl/chili prepare CHILI=$(CHILI)" >&2; exit 2; }
+	@for o in $(PLUS_NEEDED); do grep -q "$$o = 1'b1" "$(TOP_PKG)" || { \
+	    echo "rtl/chili: $(TOP_PKG) has $$o = 1'b0; run: make -C rtl/chili prepare CHILI=$(CHILI)" >&2; exit 2; }; done
 
 prepare: chili-ok
-	sed -i "s/localparam bit PLUS_DMA = 1'b0;/localparam bit PLUS_DMA = 1'b1;/" "$(TOP_PKG)"
-	@grep -n "PLUS_DMA = 1'b1" "$(TOP_PKG)" || { echo "rtl/chili: PLUS_DMA not found in $(TOP_PKG)" >&2; exit 2; }
+	@for o in $(PLUS_NEEDED); do \
+	    sed -i "s/localparam bit $$o = 1'b0;/localparam bit $$o = 1'b1;/" "$(TOP_PKG)"; \
+	    grep -n "$$o = 1'b1" "$(TOP_PKG)" || { echo "rtl/chili: $$o not found in $(TOP_PKG)" >&2; exit 2; }; done
 
 links: dma-ok
 	@for f in a7rc_check.cpp a7rc_check.h ep_dma.h ep_msi.h litepcie_host.h; do \
@@ -67,7 +71,7 @@ $(RUN)/BUILD_INFO: $(RUN)/Vtb
 	   echo "chili_commit=$$(git -C $(CHILI) rev-parse HEAD)"; \
 	   echo "chili_describe=$$(git -C $(CHILI) log -1 --format='%h %s')"; \
 	   echo "chili_dirty=$$(git -C $(CHILI) status --porcelain --untracked-files=no | wc -l)"; \
-	   echo "plus_dma=$$(grep -o "PLUS_DMA = 1'b[01]" $(CHILI)/2.rtl/top_pkg.sv)"; \
+	   for o in $(PLUS_NEEDED); do echo "$$o=$$(grep -o "$$o = 1'b[01]" $(CHILI)/2.rtl/top_pkg.sv)"; done; \
 	   echo "bfm_commit=$$(git -C $(CHILI)/5.sim/vip/openPCIE_BFM rev-parse HEAD)"; \
 	   echo "firmware_sha256=$$(sha256sum $(RUN)/firmware.hex | cut -d' ' -f1)"; \
 	   echo "verilator=$$(verilator --version)"; } > $@

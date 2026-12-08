@@ -21,7 +21,7 @@ are built here from the user's checkout (pci_eerie's own licence).
 ## Build
 
 ```
-git clone -b gatemate-w8 https://github.com/goran-mahovlic/pci_eerie.git eerie   # 604abb5 used on 2026-12-08
+git clone -b gatemate-w8 https://github.com/goran-mahovlic/pci_eerie.git eerie   # 41251a7 since 2026-12-08 (TASK-6384)
 make -C rtl/eerie EERIE=$PWD/eerie [OSS=<oss-cad-suite bin dir>]               # ~20 s
 make -C rtl/eerie EERIE=$PWD/eerie MSI=1                                        # simulation-only MSI build (run-msi/)
 cat rtl/eerie/run/BUILD_INFO                    # eerie commit, defines, BFM commit, Verilator
@@ -71,6 +71,11 @@ Logs (`EMU_LOG`, default `logs/`): `eerie-<time>.jsonl` (the RTL witness, as chi
 (the RC's counters, the spec checker's table and `tb: eerie end:` with receiver errors and L0 exits).
 
 ## What the simulation finds (2026-12-08, 604abb5)
+
+Re-run on `41251a7` (TASK-6384, `gatemate-w8` + upstream main 4239c5f/10c85f2: openXC7 root-port files and the
+README only, `gatemate/` and `rtl/` unchanged) behind BFM `e79f3b1`: the same four failures, the same numbers
+(MRd→CplD 1600 / 1664 / 4576 ns, posted writes 30.99 MB/s). The newer checker (67 rules) also counts
+`DL.ACK-LAT` 2 and `FC.UPDATE-PERIOD` 4 in the QEMU run (`TL.ORDER` 12204 as before).
 
 | finding | evidence in the simulation | on the board |
 |---|---|---|

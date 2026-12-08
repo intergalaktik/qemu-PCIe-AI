@@ -4,14 +4,20 @@
 #
 #   ./emu.sh [--profile pcie|m2] [--variant eerie] [--level target|led_only|led_blink]
 #            [--image GUEST.qcow2] [--arch x86_64|aarch64] [--gui 127.0.0.1:8765] [--gui-host NAME]
-#            [--backend model|rtl|chili] [--rtl-time real|step] [--demo] [--no-qemu]
+#            [--backend model|card_io|chili|eerie] [--rtl-time real|step] [--demo] [--no-qemu]
 #
-# --backend rtl: the card answers from its own RTL — the generated rtl/card_io/card_io.sv
+# --backend model (default): the Python model of the card's register map (card_desc.py).
+# --backend card_io (alias: rtl): the card answers from its own RTL — the generated rtl/card_io/card_io.sv
 # under Verilator (rtl/card_io/rtl_sim, built on first use; needs Verilator) — instead of the Python model.
 # --backend chili: the card is the openCologne-PCIE core itself (the RTL its bitstream is built from: MAC, DLL, TL,
 # config space, SOC + firmware, Burst PIO, LitePCIe DMA, MSI) under Verilator behind the BFM's RC model
 # (rtl/chili, GPL-3.0+; CHILI=<checkout> for make). card_vfu talks CMP v2 to it directly; the card's DMA goes into
 # guest RAM. No GUI, no Python model: the logs are LOGDIR/chili-*.jsonl (witness) and chili-*.rtl_sim.log.
+# --backend eerie: the card is the pci_eerie W8 endpoint (goran-mahovlic/pci_eerie, branch gatemate-w8: the ULX5M-M2
+# bitstream's core, 1397:4D32, BAR0 application eerie_bar0_app) under Verilator behind the same RC model and RC
+# program as chili (rtl/eerie, GPL-3.0+; EERIE=<checkout> for make). Logs LOGDIR/eerie-*.jsonl, eerie-*.rtl_sim.log.
+# EMU_EERIE_MSI=1: the simulation-only build with the core's MSI capability on (rtl/eerie/run-msi; not the board).
+# The chili and eerie backends differ only in the core: the same guest, QEMU, card_vfu, RC model and tests.
 #
 # The guest is the Debian 13 cloud image; cloud-init (NoCloud seed disk made by QEMU, no root, no ISO tools)
 # sets a root password and copies the examples from guest/ to /opt/emu. Nothing is installed: lspci (pciutils),
@@ -42,21 +48,35 @@ while [ $# -gt 0 ]; do
     --gui-host) GUI_HOSTS+=(--gui-host "$2"); shift ;;
     --demo) DEMO=1 ;;
     --no-qemu) NO_QEMU=1 ;;
-    -h|--help) sed -n '3,23p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,/^set -e/{/^set -e/!p}' "$0"; exit 0 ;;
     *) echo "emu.sh: unknown argument $1" >&2; exit 2 ;;
     esac
     shift
 done
 [ "$ARCH" = arm64 ] && ARCH=aarch64
-case $BACKEND in model|rtl|chili) ;; *) echo "emu.sh: --backend must be model, rtl or chili" >&2; exit 2 ;; esac
+case $BACKEND in
+    model|card_io|chili|eerie) ;;
+    rtl) BACKEND=card_io ;;                  # the name before 2026-12-08
+    *) echo "emu.sh: unknown backend '$BACKEND': --backend must be model, card_io, chili or eerie" >&2; exit 2 ;;
+esac
+RTL_TOP=; case $BACKEND in chili|eerie) RTL_TOP=$BACKEND ;; esac   # a whole PCIe core behind the BFM's RC (CMP v2)
+RTL_RUN=$HERE/rtl/$BACKEND/run
+[ "$BACKEND" = eerie ] && [ "${EMU_EERIE_MSI:-0}" = 1 ] && RTL_RUN=$HERE/rtl/eerie/run-msi
 case $RTL_TIME in real|step) ;; *) echo "emu.sh: --rtl-time must be real or step" >&2; exit 2 ;; esac
-if [ "$BACKEND" = rtl ]; then   # build the Verilator binaries before the card starts (not while QEMU waits)
+if [ "$BACKEND" = card_io ]; then   # build the Verilator binaries before the card starts (not while QEMU waits)
     make -s -C "$HERE/rtl/card_io" >&2 || { echo "emu.sh: building the RTL backend failed (needs Verilator, see rtl/card_io/README.md)" >&2; exit 1; }
 fi
 if [ "$BACKEND" = chili ]; then   # the chili core + the BFM's RC under Verilator (minutes the first time)
     # CHILI=<checkout> (re)builds; without it a built run/ is used as it is (its BUILD_INFO says from what)
     if [ -n "${CHILI:-}" ] || [ ! -x "$HERE/rtl/chili/run/Vtb" ]; then
         make -s -C "$HERE/rtl/chili" >&2 || { echo "emu.sh: building the chili backend failed (rtl/chili/README.md)" >&2; exit 1; }
+    fi
+fi
+if [ "$BACKEND" = eerie ]; then   # the pci_eerie W8 core + the same RC under Verilator (tens of seconds)
+    # EERIE=<checkout> (re)builds; without it a built run/ is used as it is (its BUILD_INFO says from what)
+    MSI_ARG=; [ "${EMU_EERIE_MSI:-0}" = 1 ] && MSI_ARG=MSI=1
+    if [ -n "${EERIE:-}" ] || [ ! -x "$RTL_RUN/Vtb" ]; then
+        make -s -C "$HERE/rtl/eerie" $MSI_ARG >&2 || { echo "emu.sh: building the eerie backend failed (rtl/eerie/README.md)" >&2; exit 1; }
     fi
 fi
 NO_VFU=; [ "$NO_QEMU" = 1 ] && NO_VFU=1
@@ -139,15 +159,16 @@ write_files:
   - path: /etc/profile.d/emu.sh
     content: 'echo "PCIe card emulator examples: /opt/emu (blink.py, led_chaser.py, button_event.py, guest_demo.sh)"'
 EOF
-    for f in bar.py blink.py led_chaser.py button_event.py guest_demo.sh chili_test.py chili_demo.sh; do
+    for f in bar.py blink.py led_chaser.py button_event.py guest_demo.sh chili_test.py chili_demo.sh backend_test.py \
+             eerie_demo.sh; do
         printf '  - path: /opt/emu/%s\n    permissions: "0755"\n    encoding: b64\n    content: %s\n' \
             "$f" "$(base64 -w0 "$HERE/guest/$f")"
     done
     # chili: the lab's test program (static) and LitePCIe's driver + litepcie_util (rtl/chili/guest_litepcie.sh)
-    [ "$BACKEND" = chili ] && for f in ep-link-test litepcie.ko litepcie_util; do
-        [ -f "$HERE/rtl/chili/run/$f" ] || continue
+    [ -n "$RTL_TOP" ] && for f in ep-link-test litepcie.ko litepcie_util; do
+        [ -f "$RTL_RUN/$f" ] || continue
         printf '  - path: /opt/emu/%s\n    permissions: "0755"\n    encoding: b64\n    content: %s\n' \
-            "$f" "$(base64 -w0 "$HERE/rtl/chili/run/$f")"
+            "$f" "$(base64 -w0 "$RTL_RUN/$f")"
     done
     cat <<EOF
 runcmd:
@@ -155,7 +176,7 @@ runcmd:
 EOF
     if [ "$DEMO" = 1 ]; then
         cat <<EOF
-  - [sh, -c, "EMU_TIMEOUT=${EMU_TIMEOUT:-300} EMU_GUI_PORT=${GUI##*:} bash /opt/emu/$([ "$BACKEND" = chili ] && echo chili_demo.sh || echo guest_demo.sh) > /dev/console 2>&1; sleep 1; poweroff"]
+  - [sh, -c, "EMU_BACKEND=$BACKEND EMU_TIMEOUT=${EMU_TIMEOUT:-300} EMU_GUI_PORT=${GUI##*:} bash /opt/emu/${RTL_TOP:-guest}_demo.sh > /dev/console 2>&1; sleep 1; poweroff"]
 EOF
     fi
 } >"$SEED/user-data"
@@ -171,20 +192,22 @@ if [ -z "$ACCEL" ]; then if [ -w /dev/kvm ]; then ACCEL=kvm; else ACCEL=tcg; fi;
 while :; do
     rm -f "$RUN/profile.request" "$RUN/card.sock" "$RUN/rtl.sock"
     SPID=
-    if [ "$BACKEND" = chili ]; then
+    if [ -n "$RTL_TOP" ]; then
         TS=$(date +%Y%m%d-%H%M%S)
-        ( cd "$HERE/rtl/chili/run" && EMU_CMP=$RUN/rtl.sock EMU_LOG=$LOGD/chili-$TS.jsonl \
-              exec ./Vtb +verilator+rand+reset+2 +verilator+seed+1 >"$LOGD/chili-$TS.rtl_sim.log" 2>&1 ) &
+        ( cd "$RTL_RUN" && EMU_CMP=$RUN/rtl.sock EMU_LOG=$LOGD/$RTL_TOP-$TS.jsonl \
+              exec ./Vtb +verilator+rand+reset+2 +verilator+seed+1 >"$LOGD/$RTL_TOP-$TS.rtl_sim.log" 2>&1 ) &
         SPID=$!
         PIDS+=($SPID)
         for _ in $(seq 1200); do [ -S "$RUN/rtl.sock" ] && break; kill -0 "$SPID" 2>/dev/null || break; sleep 0.1; done
-        [ -S "$RUN/rtl.sock" ] || { echo "emu.sh: rtl_sim (chili) did not start: $LOGD/chili-$TS.rtl_sim.log" >&2; exit 1; }
-        echo "emu.sh: chili RTL ready ($(grep -m1 chili_commit "$HERE/rtl/chili/run/BUILD_INFO")); log $LOGD/chili-$TS.jsonl" >&2
-        "$HERE/vfu/card_vfu" --vfu "$RUN/card.sock" --cmp "$RUN/rtl.sock" --cmp-v2 --vid 0x1397 --did 0xcc00 --msi &
+        [ -S "$RUN/rtl.sock" ] || { echo "emu.sh: rtl_sim ($RTL_TOP) did not start: $LOGD/$RTL_TOP-$TS.rtl_sim.log" >&2; exit 1; }
+        echo "emu.sh: $RTL_TOP RTL ready ($(grep -m1 "${RTL_TOP}_commit" "$RTL_RUN/BUILD_INFO")); log $LOGD/$RTL_TOP-$TS.jsonl" >&2
+        # the IDs card_vfu asks for; the RTL's HELLO must match them (MSI, BARs and class come from the RTL)
+        DID=0xcc00; [ "$RTL_TOP" = eerie ] && DID=0x4d32
+        "$HERE/vfu/card_vfu" --vfu "$RUN/card.sock" --cmp "$RUN/rtl.sock" --cmp-v2 --vid 0x1397 --did $DID --msi &
         KPID=$!
     else
         python3 "$HERE/card.py" --profile "$PROFILE" ${VARIANT:+--variant "$VARIANT"} ${LEVEL:+--level "$LEVEL"} \
-            --backend "$BACKEND" --rtl-time "$RTL_TIME" \
+            --backend "$([ "$BACKEND" = card_io ] && echo rtl || echo "$BACKEND")" --rtl-time "$RTL_TIME" \
             --run "$RUN" --gui "$GUI" "${GUI_HOSTS[@]}" --log "$LOGD" ${NO_VFU:+--no-vfu} &
         KPID=$!
     fi
@@ -212,7 +235,7 @@ while :; do
         PIDS+=($!)
         # chili: a read waits for the RTL to drain the posted writes before it (a burst of 2000 firmware-PIO writes
         # is seconds of wall time); QEMU's vfio-user reply timeout (5 s) would cut the connection
-        MSG_TO=; [ "$BACKEND" = chili ] && MSG_TO=",\"x-msg-timeout\":${EMU_MSG_TIMEOUT_MS:-600000}"
+        MSG_TO=; [ -n "$RTL_TOP" ] && MSG_TO=",\"x-msg-timeout\":${EMU_MSG_TIMEOUT_MS:-600000}"
         # QEMU runs in the background so that a TERM to emu.sh is handled at once (trap -> cleanup)
         "$QEMU" ${QEMU_L:+-L "$QEMU_L"} "${MACH[@]}" -accel "$ACCEL" -m "${EMU_MEM:-1G}" -smp "${EMU_SMP:-4}" \
             -object memory-backend-memfd,id=mem,size="${EMU_MEM:-1G}",share=on -numa node,memdev=mem \
@@ -226,7 +249,7 @@ while :; do
         wait "$QPID" || true
         QPID=
         if [ -f "$RUN/profile.request" ]; then rc=3; else kill "$KPID" 2>/dev/null || true; wait "$KPID" 2>/dev/null || true; rc=0; fi
-        # chili: card_vfu closed CMP -> rtl_sim prints its counters and the spec checker's table, then ends
+        # chili/eerie: card_vfu closed CMP -> rtl_sim prints its counters and the spec checker's table, then ends
         if [ -n "$SPID" ]; then for _ in $(seq 300); do kill -0 "$SPID" 2>/dev/null || break; sleep 0.1; done; fi
     fi
     if [ "$rc" = 3 ] && [ -f "$RUN/profile.request" ]; then

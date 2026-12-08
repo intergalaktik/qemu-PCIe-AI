@@ -58,6 +58,11 @@ extern "C"
 
 #include "a7rc_check.h"
 
+// EMU_TOP: the backend name in the console lines ("===> rtl_sim <top>: ..."); rtl/eerie builds this file with "eerie"
+#ifndef EMU_TOP
+#define EMU_TOP "chili"
+#endif
+
 #ifndef LO_NIBBLE_MASK
 #define LO_NIBBLE_MASK 0x0f       // pcie.h's GET_TLP_FBE/LBE use it; pcie_utils.h (C only) defines it
 #endif
@@ -372,7 +377,7 @@ static uint32_t cfg_rd32(int reg)
     uint8_t b[4];
     if (request(TL_CFGRD0, EP_CFG | (reg & ~3), 4, nullptr, b) != CPL_SUCCESS)
     {
-        VPrint("**** ERROR: rtl_sim chili: CfgRd 0x%03x failed\n", reg);
+        VPrint("**** ERROR: rtl_sim " EMU_TOP ": CfgRd 0x%03x failed\n", reg);
         errors++;
         return 0xffffffff;
     }
@@ -384,7 +389,7 @@ static void cfg_wr(int reg, uint32_t v, int n = 4)
     uint8_t b[4] = {(uint8_t)v, (uint8_t)(v >> 8), (uint8_t)(v >> 16), (uint8_t)(v >> 24)};
     if (request(TL_CFGWR0, EP_CFG | reg, n, b, nullptr) != CPL_SUCCESS)
     {
-        VPrint("**** ERROR: rtl_sim chili: CfgWr 0x%03x failed\n", reg);
+        VPrint("**** ERROR: rtl_sim " EMU_TOP ": CfgWr 0x%03x failed\n", reg);
         errors++;
     }
 }
@@ -462,7 +467,7 @@ static void VUserInput_2(pPkt_t pkt, int status, void *usrptr)
                 wlogf("msi", ", \"v\": \"0x%x\", \"n\": %" PRIu64, v, st.msi);
                 if (v != MSI_DATA)
                 {
-                    VPrint("**** ERROR: rtl_sim chili: MSI with data 0x%x, programmed 0x%x\n", v, MSI_DATA);
+                    VPrint("**** ERROR: rtl_sim " EMU_TOP ": MSI with data 0x%x, programmed 0x%x\n", v, MSI_DATA);
                     errors++;
                 }
                 send_frame(CMP_IRQ, 0, 1);
@@ -509,7 +514,7 @@ static void VUserInput_2(pPkt_t pkt, int status, void *usrptr)
         }
         else
         {
-            VPrint("**** ERROR: rtl_sim chili: unexpected TLP of type 0x%02x from the endpoint\n", type);
+            VPrint("**** ERROR: rtl_sim " EMU_TOP ": unexpected TLP of type 0x%02x from the endpoint\n", type);
             errors++;
         }
     }
@@ -585,7 +590,7 @@ static void serve_ep(void)
 static void enumerate(void)
 {
     id_dw = cfg_rd32(0x00);
-    VPrint("===> rtl_sim chili: Vendor/Device ID 0x%08x\n", id_dw);
+    VPrint("===> rtl_sim " EMU_TOP ": Vendor/Device ID 0x%08x\n", id_dw);
     cfg_wr(0x04, 0);
     uint32_t next = 0;
     for (int i = 0; i < NUM_BARS; i++)
@@ -609,7 +614,7 @@ static void enumerate(void)
         bar_base[i] = WINDOW_BASE + base;
         bar_size[i] = size;
         next        = base + size;
-        VPrint("===> rtl_sim chili: BAR%d %u KiB at 0x%08x\n", i, size >> 10, bar_base[i]);
+        VPrint("===> rtl_sim " EMU_TOP ": BAR%d %u KiB at 0x%08x\n", i, size >> 10, bar_base[i]);
         if (is64)
         {
             i++;
@@ -635,19 +640,19 @@ static void enumerate(void)
         }
         mps = want;
     }
-    VPrint("===> rtl_sim chili: class 0x%08x, subsystem 0x%08x, MSI cap 0x%02x, VSC 0x%02x, PCIe cap 0x%02x, MPS %u\n",
+    VPrint("===> rtl_sim " EMU_TOP ": class 0x%08x, subsystem 0x%08x, MSI cap 0x%02x, VSC 0x%02x, PCIe cap 0x%02x, MPS %u\n",
            class_dw, subsys_dw, msi_cap, vsc_cap, pcie_cap, mps);
 }
 
 static void stats_print(double wall)
 {
     uint64_t mmio = st.rd + st.wr;
-    VPrint("===> rtl_sim chili: %" PRIu64 " MMIO reads, %" PRIu64 " writes, %" PRIu64 " config reads, %" PRIu64
+    VPrint("===> rtl_sim " EMU_TOP ": %" PRIu64 " MMIO reads, %" PRIu64 " writes, %" PRIu64 " config reads, %" PRIu64
            " writes; DMA %" PRIu64 " reads (%" PRIu64 " B), %" PRIu64 " writes (%" PRIu64 " B); %" PRIu64
            " MSI, %" PRIu64 " doorbell markers, %" PRIu64 " UR, %" PRIu64 " timeouts\n",
            st.rd, st.wr, st.cfg_rd, st.cfg_wr, st.dma_rd, st.dma_rd_bytes, st.dma_wr, st.dma_wr_bytes, st.msi,
            st.marker, st.ur, st.timeouts);
-    VPrint("===> rtl_sim chili: %.1f s wall, %.3f ms simulated (%.3f ms/s), %.0f MMIO/s\n", wall,
+    VPrint("===> rtl_sim " EMU_TOP ": %.1f s wall, %.3f ms simulated (%.3f ms/s), %.0f MMIO/s\n", wall,
            GetLinkTimeNs(rc_node) / 1e6, GetLinkTimeNs(rc_node) / 1e6 / (wall > 0 ? wall : 1), mmio / (wall > 0 ? wall : 1));
 }
 
@@ -741,7 +746,7 @@ static void handle(const Frame &f)
         break;
     }
     default:
-        VPrint("**** ERROR: rtl_sim chili: unexpected CMP frame type 0x%02x\n", k.type);
+        VPrint("**** ERROR: rtl_sim " EMU_TOP ": unexpected CMP frame type 0x%02x\n", k.type);
         errors++;
         break;
     }
@@ -802,7 +807,7 @@ extern "C" void VUserMain2(int node)
     LinkIdle(A7RC_INITFC_TICKS, node);
     pcie->initFc();
     LinkIdle(20000, node);    // the firmware boots (CRS until then)
-    VPrint("===> rtl_sim chili: link up, Gen%d x%u, %.3f ms simulated\n", GetLinkSpeed(node), lanes,
+    VPrint("===> rtl_sim " EMU_TOP ": link up, Gen%d x%u, %.3f ms simulated\n", GetLinkSpeed(node), lanes,
            GetLinkTimeNs(node) / 1e6);
     enumerate();
     wlogf("start", ", \"id\": \"0x%08x\", \"bar0\": %u, \"bar2\": %u, \"msi_cap\": \"0x%02x\", \"wall_s\": %.2f", id_dw,
@@ -810,18 +815,18 @@ extern "C" void VUserMain2(int node)
 
     if (!sock || !*sock)
     {
-        VPrint("**** ERROR: rtl_sim chili: EMU_CMP is not set\n");
+        VPrint("**** ERROR: rtl_sim " EMU_TOP ": EMU_CMP is not set\n");
         vp->write(PVH_FATAL, 0, 0);
         return;
     }
     int ls = listen_on(sock);
     if (ls < 0)
     {
-        VPrint("**** ERROR: rtl_sim chili: cannot listen on %s: %s\n", sock, strerror(errno));
+        VPrint("**** ERROR: rtl_sim " EMU_TOP ": cannot listen on %s: %s\n", sock, strerror(errno));
         vp->write(PVH_FATAL, 0, 0);
         return;
     }
-    VPrint("===> rtl_sim chili: ready after %.1f s, CMP v2 on %s\n", now_s() - t_start, sock);
+    VPrint("===> rtl_sim " EMU_TOP ": ready after %.1f s, CMP v2 on %s\n", now_s() - t_start, sock);
     cfd = accept4(ls, nullptr, nullptr, SOCK_CLOEXEC);
     close(ls);
     if (cfd < 0)
@@ -838,7 +843,7 @@ extern "C" void VUserMain2(int node)
     }
     if (peer_gone || inq.front().h.type != CMP_HELLO)
     {
-        VPrint("**** ERROR: rtl_sim chili: no HELLO from the client\n");
+        VPrint("**** ERROR: rtl_sim " EMU_TOP ": no HELLO from the client\n");
         vp->write(PVH_FATAL, 0, 0);
         return;
     }
@@ -887,7 +892,7 @@ extern "C" void VUserMain2(int node)
     flush_out();
     stats_print(now_s() - t_conn);
     errors += ChkReport();
-    VPrint("===> rtl_sim chili: %s, %d errors\n", errors ? "FAIL" : "PASS", errors);
+    VPrint("===> rtl_sim " EMU_TOP ": %s, %d errors\n", errors ? "FAIL" : "PASS", errors);
     if (wlog)
     {
         wlogf("end", ", \"errors\": %d, \"mmio\": %" PRIu64 ", \"dma_rd\": %" PRIu64 ", \"dma_wr\": %" PRIu64

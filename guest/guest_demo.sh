@@ -36,6 +36,8 @@ P=${EMU_GUI_PORT:-8765}
 if ! command -v curl >/dev/null; then mark "HOST_LOOPBACK_UNKNOWN (no curl in the guest)"
 elif curl -s -o /dev/null --connect-timeout 5 -m 8 "http://10.0.2.2:$P/api/state"; then mark "HOST_LOOPBACK_OPEN 10.0.2.2:$P"
 else mark "HOST_LOOPBACK_BLOCKED 10.0.2.2:$P (curl exit $?)"; fi
+# the same BAR tests as the RTL backends (tools/compare_backends.py): SCRATCH only, the LEDs stay as they are
+python3 backend_test.py --backend "${EMU_BACKEND:-model}" --n 100 --burst 500 --reads 50 && mark BT_OK || mark "BT_FAIL rc=$?"
 python3 blink.py --hz 5 --count 5 --verify && mark BLINK_OK
 python3 led_chaser.py
 mark WAIT_BUTTON_IRQ

@@ -6,12 +6,14 @@
 # make check     profile/map validation, register map up to date, shell syntax
 # make deps      QEMU + libvfio-user + guest image into .deps/ (no root, ~1 min + download)
 # make e2e       full chain with a QEMU guest for both profiles (needs `make deps`; 3–10 min each under TCG)
+# make compare   e2e for every backend side by side + tools/run_backend.py, then the table OUT/backends.md/.json
+#                (chili and eerie need their rtl/*/run built; 30–45 min under TCG, the runs go in parallel)
 # make docs      regenerate docs/REGISTER_MAP.md
 # make screenshots   regenerate docs/images/ from a running emulator (needs `make deps`, Playwright and pyte)
 PYTHON ?= python3
 OUT ?= out
 
-.PHONY: test check unit mutation rtl deps vfu e2e e2e-pcie e2e-m2 docs screenshots clean
+.PHONY: test check unit mutation rtl deps vfu e2e e2e-pcie e2e-m2 compare docs screenshots clean
 test: check unit mutation
 
 unit:
@@ -31,7 +33,7 @@ check:
 	$(PYTHON) card_desc.py check profiles/ulx5m-m2/profile.json --variant eerie
 	$(PYTHON) card_desc.py map profiles/*/profile.json | diff -u docs/REGISTER_MAP.md -
 	$(PYTHON) tools/gen_card_io.py --check
-	bash -n emu.sh && bash -n deps.sh && bash -n e2e_qemu.sh && bash -n vfu/build.sh && bash -n guest/guest_demo.sh && bash -n guest/chili_demo.sh
+	bash -n emu.sh && bash -n deps.sh && bash -n e2e_qemu.sh && bash -n vfu/build.sh && bash -n guest/guest_demo.sh && bash -n guest/chili_demo.sh && bash -n guest/eerie_demo.sh
 
 deps:
 	./deps.sh
@@ -46,6 +48,15 @@ e2e-pcie:
 
 e2e-m2:
 	./e2e_qemu.sh $(OUT)/e2e-m2 --profile m2
+
+BACKENDS ?= model card_io chili eerie
+compare:
+	@mkdir -p $(OUT)/cmp
+	@for b in $(BACKENDS); do ./e2e_qemu.sh $(OUT)/cmp/$$b --backend $$b > $(OUT)/cmp/$$b.out 2>&1 & done; wait
+	@for b in $(filter chili eerie,$(BACKENDS)); do $(PYTHON) tools/run_backend.py --backend $$b --out $(OUT)/cmp/rb_$$b || true; done
+	@[ ! -x rtl/eerie/run-msi/Vtb ] || $(PYTHON) tools/run_backend.py --backend eerie --msi --out $(OUT)/cmp/rb_eerie_msi || true
+	$(PYTHON) tools/compare_backends.py --e2e $(addprefix $(OUT)/cmp/,$(BACKENDS)) \
+	    --rb $(OUT)/cmp/rb_* --md $(OUT)/backends.md --json $(OUT)/backends.json
 
 docs:
 	$(PYTHON) card_desc.py map profiles/*/profile.json > docs/REGISTER_MAP.md

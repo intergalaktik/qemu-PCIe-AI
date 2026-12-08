@@ -41,7 +41,9 @@ class TestBar(unittest.TestCase):
 # chili_test.py maps the BARs itself — through the VFIO device (vfio-pci, no IOMMU) or sysfs resourceN (SysfsDev,
 # when the kernel has no no-IOMMU VFIO) — and a huge page for DMA, so it imports mmap; its register accesses are
 # single ctypes loads/stores (VfioDev.rd/wr, which SysfsDev inherits), checked below
-OWN_MMAP = {"chili_test.py"}
+# backend_test.py (the same BAR tests for every backend) maps BAR0 and BAR2 (chili's Burst PIO) and makes one
+# deliberate 8-byte load (the 2-DW read test); every access is a single ctypes c_uint32 / c_uint64, checked below
+OWN_MMAP = {"chili_test.py", "backend_test.py"}
 
 
 class TestGuestScriptsUseBar(unittest.TestCase):
@@ -63,6 +65,12 @@ class TestGuestScriptsUseBar(unittest.TestCase):
                     if isinstance(node, ast.Constant) and isinstance(node.value, str):
                         self.assertNotIn("resource0", node.value, f"{name}:{node.lineno} opens BAR0 itself")
 
+
+    def test_backend_test_accesses_are_single_ctypes_loads_and_stores(self):
+        src = Path(GUEST, "backend_test.py").read_text(encoding="utf-8")
+        self.assertIn("ctypes.c_uint32 * (n // 4)", src)
+        self.assertIn("ctypes.c_uint64.from_buffer", src)
+        self.assertNotIn("struct.", src)
 
     def test_chili_test_registers_are_ctypes(self):
         """chili_test.VfioDev: BAR registers only through ctypes integers on the VFIO mapping."""

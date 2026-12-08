@@ -35,6 +35,8 @@ fi
 # 1) no driver: config space and BARs from user space (sysfs), as ep-link-test
 if python3 chili_test.py --access sysfs --bdf "$BDF" id pio burst --json /root/chili_pio.json; then mark CHILI_PIO_OK
 else mark "CHILI_PIO_FAIL rc=$?"; fi
+# the same BAR tests for every backend (tools/compare_backends.py); before litepcie.ko binds (it blocks sysfs mmap)
+python3 backend_test.py --backend chili --bdf "$BDF" --json /root/backend_test.json && mark BT_OK || mark "BT_FAIL rc=$?"
 # 2) LitePCIe's own Linux driver (litepcie.ko, built for this kernel with chili's csr.h/soc.h) and litepcie_util:
 #    DMA both ways with MSI, as chili 2.rtl/8.dma/README.md says to run it on a board
 echo 16 > /proc/sys/vm/nr_hugepages

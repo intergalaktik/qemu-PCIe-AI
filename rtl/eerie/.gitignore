@@ -1,0 +1,5 @@
+# build output (make EERIE=...): the Verilator objects, the run directories with the binary and its inputs
+obj/
+obj-msi/
+run/
+run-msi/

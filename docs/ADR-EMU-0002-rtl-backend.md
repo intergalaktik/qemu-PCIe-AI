@@ -306,3 +306,22 @@ profiles/chili-rtl/ generated from top_pkg.sv
 
 Steps 1–3 do not depend on chili or the BFM and can start at once. Step 4 decides whether step 6 is built as
 designed or with the R1 fallback.
+
+## 8. Addendum 2026-12-08: backend selection and a second core (eerie)
+
+Implemented after this plan (step 1 `43a2c6c`, step 2 `9540ca9`), and on 2026-12-08:
+
+- **One option for every backend:** `emu.sh` and `e2e_qemu.sh` take `--backend model|card_io|chili|eerie`
+  (`rtl` stays an alias of `card_io`); the default is still `model`; an unknown name exits with code 2 before
+  anything starts.
+- **`--backend eerie`** ([rtl/eerie/README.md](../rtl/eerie/README.md)): the pci_eerie W8 endpoint of the ULX5M-M2
+  bitstream behind the step-2 RC model. The RC program is the same source as chili's (`VUserMain2.cpp`, compiled
+  with `EMU_TOP="eerie"`), the BFM and its checker are the same checkout, the PIPE adapter is the same BFM module
+  (`pipe_phy_core`). So chili and eerie differ only in the core — same guest, QEMU, card_vfu, CMP v2, RC, PCLK
+  31.25 MHz, tests.
+- **The same tests for every backend:** `guest/backend_test.py` (cfg, PIO, burst, read latency, 8-byte read) runs in
+  every demo; `tools/run_backend.py` runs them without QEMU, timed in simulated time; `tools/compare_backends.py`
+  puts e2e and run_backend results into one table ([docs/12-backends.md](12-backends.md)).
+- **eerie W16** (128-bit PIPE, 5.0 GT/s) is not a backend yet: `RCPIPEx1__pcieVHost` takes at most a 64-bit PIPE, so
+  it needs a 2:1 gearbox at the PIPE and a PIPE clock that follows the rate change (15.625 → 31.25 MHz on the
+  128-bit side, 31.25 → 62.5 MHz on the RC side); estimate 1–2 days, not started.

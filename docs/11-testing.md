@@ -47,6 +47,19 @@ make test
 
 GitHub Actions runs `make test` on every push (`.github/workflows/test.yml`).
 
+### Backend selection and the comparison table (`tests/test_backends.py`)
+
+`--backend` accepts `model`, `card_io` (alias `rtl`), `chili` and `eerie` in `emu.sh` and `e2e_qemu.sh`; anything
+else exits with code 2 before a guest starts. The test also runs `tools/compare_backends.py` on recorded result
+directories and checks the table (PASS / FAIL / N/A per cell) and that it is the same on a second run.
+
+### The eerie RTL backend (`tests/test_eerie_rtl.py`)
+
+With `rtl/eerie/run/Vtb` built, the pci_eerie W8 core runs behind the BFM's RC over CMP v2 (about 2 s): IDs and
+BAR from the RTL, the BAR0 application's registers and mirrors, and the two protocol findings of its simulation
+(no Completion for a 2-DW read; the PCI Express capability missing from the capability list), with the checker's
+rule names. Skipped when the binary is not built.
+
 ### RTL backend (`tests/test_rtl_backend.py`, `tools/mutate_card_io.py`)
 
 With Verilator installed, `make test` also runs the scripted session `tests/sessions/s1.jsonl` through `card.py`

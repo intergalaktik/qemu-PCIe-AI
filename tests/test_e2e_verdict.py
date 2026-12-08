@@ -25,6 +25,12 @@ EMU: LSPCI_BEGIN
 01:00.0 Unassigned class [ff00]: Device [cc00:cc00] (rev 01)
 EMU: LSPCI_END
 EMU: HOST_LOOPBACK_BLOCKED 10.0.2.2:9 (curl exit 7)
+EMU: BT cfg PASS cc00:cc00 class ff0000 BAR0 4096 BAR2 0 caps 01@40,05@48,10@60
+EMU: BT pio PASS 100 write/read pairs, 0 mismatches, 2166.1 pairs/s
+EMU: BT burst PASS BAR0: 500 writes over 1 offsets, 0 mismatches; 0.083 MB/s write, 0.0089 MB/s read (guest wall clock)
+EMU: BT rdlat PASS 50 reads, 0 mismatches, latency 127.5/138.6/292.9 us
+EMU: BT rd64 N/A the card has no two adjacent read/write registers
+EMU: BT_OK
 EMU: LED_CHASER_OK IO_ID=0x494f0001
 EMU: BLINK_OK
 EMU: WAIT_BUTTON_IRQ

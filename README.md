@@ -62,6 +62,8 @@ python3 button_event.py --mode poll      # the same through the status register
 | Register map (generated) | [docs/REGISTER_MAP.md](docs/REGISTER_MAP.md) |
 | Phase 2 plan: the card's own RTL (Verilator) behind the emulator | [docs/ADR-EMU-0002-rtl-backend.md](docs/ADR-EMU-0002-rtl-backend.md) |
 | Phase 2 step 2: the openCologne-PCIE core itself as the card (`--backend chili`: DMA, MSI) | [rtl/chili/README.md](rtl/chili/README.md) |
+| The pci_eerie W8 core (ULX5M-M2 bitstream) as the card (`--backend eerie`), and what its simulation finds | [rtl/eerie/README.md](rtl/eerie/README.md) |
+| Choosing a backend and comparing them (`--backend model\|card_io\|chili\|eerie`, `tools/compare_backends.py`) | [docs/12-backends.md](docs/12-backends.md) |
 
 Every screenshot in `docs/images/` was taken from the running emulator by
 [`tools/capture_docs.py`](tools/capture_docs.py) (`make screenshots`).
@@ -75,8 +77,10 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 | `card_desc.py` | profile/map loader and validator, reference register model, register map generator |
 | `cmproto.py` | CMP frames (card ↔ model protocol) and a synchronous test client |
 | `vfu/card_vfu.c`, `vfu/build.sh` | vfio-user server (libvfio-user): config space from the profile, BAR0 → CMP, INTx/MSI; `--cmp-v2`: IDs/BARs from the RTL, BAR2, the card's DMA into guest RAM |
-| `rtl/card_io/` | step 1: the generated `card_io.sv` under Verilator (`--backend rtl`) |
+| `rtl/card_io/` | step 1: the generated `card_io.sv` under Verilator (`--backend card_io`, alias `rtl`) |
 | `rtl/chili/` | step 2 (GPL-3.0+): the openCologne-PCIE core under Verilator behind the BFM's RC (`--backend chili`) |
+| `rtl/eerie/` | (GPL-3.0+) the pci_eerie W8 core under Verilator behind the same RC and RC program (`--backend eerie`) |
+| `tools/run_backend.py`, `tools/compare_backends.py` | an RTL backend's tests in simulated time without QEMU; one table backend × test |
 | `gui/` | browser GUI (plain HTML/JS/CSS, no build step) |
 | `guest/` | examples copied into the guest (`/opt/emu`) |
 | `profiles/<board>/` | board profile (IDs, BAR, interrupts, pins), board image and LED/button sprites |
@@ -92,7 +96,9 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 - **MSI** is offered (capability, 1 vector) and raised by the model, but the model's guest examples use INTx
   (`uio_pci_generic`). With `--backend chili` the core's own MSI reaches the guest kernel (LitePCIe's `litepcie.ko`).
 - **DMA / bus mastering**: only with `--backend chili` (the core's LitePCIe DMA reads and writes guest RAM); the
-  Python model and `--backend rtl` do no DMA.
+  Python model, `--backend card_io` and `--backend eerie` (the `gatemate-w8` core has none) do no DMA.
+- **eerie**: as on the board, no MSI and no INTx (`MSI_CAP_ON("FALSE")`); `EMU_EERIE_MSI=1` is a simulation-only
+  build with the MSI capability on (rtl/eerie/README.md).
 - The vfio-user client in QEMU exists only on **Linux hosts** (QEMU ≥ 10.1.1). Windows and macOS run the
   emulator inside a Linux VM (WSL2, Lima); the browser can be on the host.
 

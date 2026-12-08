@@ -25,6 +25,8 @@ CHILI_DOORBELL = 0x0F80
 
 
 def start(run, out):
+    out = os.path.abspath(out)        # Vtb runs with cwd=run: a relative EMU_LOG would land there (QA TASK-6379 N2)
+    os.makedirs(out, exist_ok=True)
     sock = os.path.join(tempfile.mkdtemp(prefix="rtl-", dir=os.environ.get("XDG_RUNTIME_DIR")), "rtl.sock")
     env = dict(os.environ, EMU_CMP=sock, EMU_LOG=os.path.join(out, "rtl.jsonl"))
     t0 = time.monotonic()
@@ -36,6 +38,18 @@ def start(run, out):
             raise SystemExit(f"rtl_sim ended ({p.returncode}) before it listened; see {out}/rtl_sim.log")
         time.sleep(0.05)
     return p, sock, t0
+
+
+def rd64_result(got, want, dt_ns):
+    ok = got == want
+    if ok:
+        note = ""
+    elif got == (1 << 64) - 1:
+        note = " (all ones: no Completion, the RC's Completion timeout)"
+    else:
+        note = f" (expected {want:#018x})"
+    return {"got": f"{got:#018x}", "sim_us": round(dt_ns / 1e3, 1), "status": "PASS" if ok else "FAIL",
+            "detail": f"8-byte read {got:#018x} after {dt_ns / 1e3:.1f} us simulated" + note}
 
 
 def cap_chain(d):
@@ -58,7 +72,7 @@ def main():
     a = ap.parse_args()
     top = a.backend
     run = os.path.join(ROOT, "rtl", top, "run-msi" if (a.msi and top == "eerie") else "run")
-    out = a.out or tempfile.mkdtemp(prefix=f"run_{top}-")
+    out = os.path.abspath(a.out or tempfile.mkdtemp(prefix=f"run_{top}-"))
     os.makedirs(out, exist_ok=True)
     prof = bt.PROFILES[top]
     p, sock, t0 = start(run, out)
@@ -123,10 +137,7 @@ def main():
         s0 = sim()
         got = d.rd(0, prof["pair"], 8)
         dt = sim() - s0
-        ok = got == (hi << 32) | lo
-        res["rd64"] = {"got": f"{got:#018x}", "sim_us": round(dt / 1e3, 1), "status": "PASS" if ok else "FAIL",
-                       "detail": f"8-byte read {got:#018x} after {dt / 1e3:.1f} us simulated"
-                                 + ("" if ok else " (all ones: no Completion, the RC's Completion timeout)")}
+        res["rd64"] = rd64_result(got, (hi << 32) | lo, dt)
 
     # msi
     if top == "chili" or res["msi_build"]:

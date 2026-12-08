@@ -17,7 +17,7 @@ import argparse, glob, json, os, re, subprocess, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ORDER = ["model", "card_io", "chili", "eerie", "eerie+MSI(sim)"]
 
-# row key -> (title, regex over e2e_result.txt lines; the first match wins)
+# row key -> (title, regex over e2e_result.txt lines; a row takes the worst of its lines: FAIL > PASS > N/A)
 E2E_ROWS = [
     ("boot", "guest boots, lspci finished", r"guest (?:booted and lspci finished|did not reach lspci)"),
     ("lspci", "lspci shows the card (IDs from the backend)", r"lspci (?:in the guest shows|output in the guest shows)"),
@@ -43,6 +43,9 @@ NOT_RUN = {
 }
 
 
+RANK = {"": 0, "N/A": 1, "PASS": 2, "FAIL": 3}
+
+
 def read(p, default=""):
     try:
         return open(p, encoding="utf-8", errors="replace").read()
@@ -57,17 +60,24 @@ def e2e_cells(out):
     for key, _, rx in E2E_ROWS:
         for line in res:
             m = re.match(r"^(PASS|FAIL|N/A) (.*)$", line)
-            if m and re.search(rx, m.group(2)):
+            if m and re.search(rx, m.group(2)) and RANK[m.group(1)] > RANK[cells.get(key, {}).get("status", "")]:
                 cells[key] = {"status": m.group(1), "detail": re.sub(r"^backend_test [a-z0-9]+: ", "", m.group(2))}
-                break
         if key not in cells and (be, key) in NOT_RUN:
             st, det = NOT_RUN[(be, key)].split(" ", 1)
             cells[key] = {"status": st, "detail": det}
-    verdict = re.search(r"^e2e: (PASS|FAIL)", read(os.path.join(out, "..", os.path.basename(out) + ".out")), re.M)
+    # the verdict is e2e_qemu.sh's own (its last line, in e2e_result.txt or in the OUT.out next to the dir); without
+    # it the run did not finish, so FAIL — never PASS from a short list of lines (QA TASK-6379 N3)
+    verdict = None
+    for src in (os.path.join(out, "e2e_result.txt"), os.path.normpath(out) + ".out"):
+        found = re.findall(r"^e2e: (PASS|FAIL)", read(src), re.M)
+        if found:
+            verdict = found[-1]
+            break
     n = {s: sum(1 for x in res if x.startswith(s + " ")) for s in ("PASS", "FAIL", "N/A")}
-    cells["e2e"] = {"status": "FAIL" if n["FAIL"] else "PASS",
-                    "detail": f"{n['PASS']} PASS / {n['FAIL']} FAIL / {n['N/A']} N/A"
-                              + (f" (script verdict {verdict.group(1)})" if verdict else "")}
+    status = "FAIL" if (verdict != "PASS" or n["FAIL"] or not n["PASS"]) else "PASS"
+    cells["e2e"] = {"status": status, "detail": f"{n['PASS']} PASS / {n['FAIL']} FAIL / {n['N/A']} N/A"
+                                                + (f" (script verdict {verdict})" if verdict
+                                                   else " (no script verdict: the run did not finish)")}
     # simulation speed in QEMU: the RC program's last counters (chili, eerie)
     top = be if be in ("chili", "eerie") else None
     if top:
@@ -92,7 +102,12 @@ def e2e_cells(out):
 
 
 def rb_cells(d):
-    r = json.load(open(os.path.join(d, "result.json")))
+    try:
+        r = json.load(open(os.path.join(d, "result.json")))
+    except (OSError, ValueError) as e:      # run_backend.py did not finish: a FAIL cell, not a crash (QA TASK-6379 N2)
+        name = os.path.basename(os.path.normpath(d)).removeprefix("rb_")
+        name = "eerie+MSI(sim)" if name == "eerie_msi" else name
+        return name, {"rb_cfg": {"status": "FAIL", "detail": f"run_backend.py left no result.json in {d} ({e.__class__.__name__})"}}
     name = r["backend"] + ("+MSI(sim)" if r.get("msi_build") else "")
     c = {}
     c["rb_cfg"] = {"status": r["cfg"]["status"], "detail": f"{r['cfg']['id']} BAR0 {r['cfg']['bar0']} BAR2 "

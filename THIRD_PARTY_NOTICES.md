@@ -1,8 +1,9 @@
 # Third-party notices
 
 The code in this repository is licensed under the BSD 3-Clause License (see [LICENSE](LICENSE)), with one
-exception: `rtl/chili/Makefile` and `rtl/chili/a7rc_emu/VUserMain2.cpp` are GPL-3.0-or-later
-([rtl/chili/COPYING](rtl/chili/COPYING)), because they build and link the GPL-3.0+ pcieVHost/VProc RC model.
+exception: `rtl/chili/Makefile`, `rtl/chili/a7rc_emu/VUserMain2.cpp`, `rtl/eerie/Makefile` and
+`rtl/eerie/tb_eerie.sv` are GPL-3.0-or-later ([rtl/chili/COPYING](rtl/chili/COPYING)), because they build, link or
+instantiate the GPL-3.0+ pcieVHost/VProc RC model.
 Every source file carries an `SPDX-License-Identifier` header.
 
 The emulator uses the following third-party software. **None of it is copied into this repository.**
@@ -31,6 +32,13 @@ Used only by `--backend chili` (phase 2 step 2, `rtl/chili/`), from the user's o
 | openPCIE_BFM (submodule of openCologne-PCIE) | Chili.CHIPS | BSD-3-Clause; pcieVHost and VProc GPL-3.0-or-later | the RC model; `a7rc_check.cpp` and headers are symlinked from the checkout at build time |
 | [LitePCIe](https://github.com/enjoy-digital/litepcie) | Enjoy-Digital | BSD-2-Clause | `rtl/chili/guest_litepcie.sh` clones it at a pinned revision and builds `litepcie.ko`/`litepcie_util` for the guest; `litepcie_util-warmup.patch` is a small change to `litepcie_util.c` |
 | Debian kernel headers 6.12.118+deb13 | Debian / Linux contributors | GPL-2.0 | downloaded with `apt-get download` to build `litepcie.ko` for the guest; not distributed |
+
+Used only by `--backend eerie` (`rtl/eerie/`), from the user's own checkout, **not included**:
+
+| Component | Author | License | How it is used |
+|---|---|---|---|
+| [pci_eerie](https://github.com/goran-mahovlic/pci_eerie) (branch `gatemate-w8`) | pci_eerie contributors | CERN-OHL-P-2.0 | Verilator builds the W8 endpoint core and `eerie_bar0_app` from the user's checkout (`make -C rtl/eerie EERIE=...`); with `MSI=1` a sed-edited copy of `eerie_w8_core.v` goes to `rtl/eerie/obj-msi/`, not into the repository |
+| openPCIE_BFM | Chili.CHIPS | BSD-3-Clause; pcieVHost and VProc GPL-3.0-or-later | the same RC model and checkout as `--backend chili`; `tb_eerie.sv` instantiates `RCPIPEx1__pcieVHost` and `pipe_phy_core` |
 
 `rtl/chili/a7rc_emu/VUserMain2.cpp` follows parts of openPCIE_BFM `3.sw/a7rc/VUserMain2.cpp` (link profile
 constants, start-up sequence), whose notice is:

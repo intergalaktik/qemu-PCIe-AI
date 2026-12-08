@@ -95,7 +95,8 @@ class Compare(unittest.TestCase):
         self.assertEqual(c["model"]["eplt_b2"]["status"], "N/A")          # not run: no BAR2 (NOT_RUN)
         self.assertEqual(c["eerie"]["eplt_b2"]["status"], "N/A")
         self.assertEqual(c["eerie"]["eplt_b0"]["status"], "FAIL")
-        self.assertEqual(c["eerie"]["e2e"]["detail"], "2 PASS / 3 FAIL / 1 N/A")
+        self.assertTrue(c["eerie"]["e2e"]["detail"].startswith("2 PASS / 3 FAIL / 1 N/A"))
+        self.assertEqual(c["eerie"]["e2e"]["status"], "FAIL")
         self.assertEqual(c["eerie+MSI(sim)"]["rb_msi"]["status"], "PASS")
         self.assertIn("31.0 MB/s", c["eerie+MSI(sim)"]["sim_wr"]["detail"])
         text = open(md).read()
@@ -104,6 +105,98 @@ class Compare(unittest.TestCase):
         # repeatable: the same inputs give the same table
         p2 = sh(sys.executable, "tools/compare_backends.py", "--e2e", m, e, "--rb", rb)
         self.assertEqual(p2.stdout.split("Sources:")[0], text.split("Sources:")[0])
+
+
+class CompareVerdict(unittest.TestCase):
+    """QA TASK-6379 N3/N4: the e2e status comes from the script's verdict, a row takes its worst line."""
+
+    def cells(self, lines, verdict=None, backend="model"):
+        base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
+        d = Compare.e2e_dir(None, base, backend, lines + ([f"e2e: {verdict} — x"] if verdict else []))
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import compare_backends as cb
+        return cb.e2e_cells(d)[1]
+
+    def test_empty_result_is_fail(self):
+        c = self.cells([])
+        self.assertEqual(c["e2e"]["status"], "FAIL")
+
+    def test_no_verdict_is_fail_even_with_pass_lines(self):
+        c = self.cells(["PASS guest booted and lspci finished (80 s)"])
+        self.assertEqual(c["e2e"]["status"], "FAIL")
+        self.assertIn("no script verdict", c["e2e"]["detail"])
+
+    def test_script_verdict_wins(self):
+        self.assertEqual(self.cells(["PASS guest booted and lspci finished (80 s)"], "FAIL")["e2e"]["status"], "FAIL")
+        self.assertEqual(self.cells(["PASS guest booted and lspci finished (80 s)"], "PASS")["e2e"]["status"], "PASS")
+
+    def test_verdict_from_the_out_file_next_to_the_dir(self):
+        base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
+        d = Compare.e2e_dir(None, base, "model", ["PASS guest booted and lspci finished (80 s)"])
+        open(d + ".out", "w").write("e2e: PASS — x\n")
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import compare_backends as cb
+        self.assertEqual(cb.e2e_cells(d)[1]["e2e"]["status"], "PASS")
+
+    def test_row_takes_the_worst_line(self):
+        c = self.cells(["PASS LED chaser: 8 LEDs", "FAIL blink.py in the guest: no blink"], "FAIL")
+        self.assertEqual(c["led"]["status"], "FAIL")
+        self.assertIn("blink.py", c["led"]["detail"])
+        c = self.cells(["N/A MSI capability visible: none", "PASS click BTN2 -> INTx in the guest"], "PASS")
+        self.assertEqual(c["irq"]["status"], "PASS")
+
+    def test_missing_rb_result_is_a_fail_cell_not_a_crash(self):
+        base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
+        m = Compare.e2e_dir(None, base, "model", ["PASS guest booted and lspci finished (80 s)"], "")
+        rb = os.path.join(base, "rb_chili")
+        os.makedirs(rb)
+        js = os.path.join(base, "t.json")
+        p = sh(sys.executable, "tools/compare_backends.py", "--e2e", m, "--rb", rb, "--json", js)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.load(open(js))["cells"]["chili"]["rb_cfg"]["status"], "FAIL")
+
+
+class RunBackend(unittest.TestCase):
+    """QA TASK-6379 N2/N5: run_backend.py with a relative --out; the rd64 detail."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        import run_backend
+        self.rb = run_backend
+
+    def test_relative_out_reaches_the_simulator(self):
+        base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
+        run = os.path.join(base, "rtl", "x", "run")
+        os.makedirs(run)
+        vtb = os.path.join(run, "Vtb")    # stands in for rtl_sim: writes EMU_LOG (cwd = run), then "listens"
+        open(vtb, "w").write('#!/bin/sh\necho "{}" > "$EMU_LOG" || exit 3\ntouch "$EMU_CMP"\nsleep 30\n')
+        os.chmod(vtb, 0o755)
+        cwd = os.getcwd()
+        os.chdir(base)
+        try:
+            p, sock, _ = self.rb.start(run, "out/rb")
+        finally:
+            os.chdir(cwd)
+        try:
+            for _ in range(100):
+                if os.path.exists(os.path.join(base, "out", "rb", "rtl.jsonl")):
+                    break
+                import time; time.sleep(0.05)
+            self.assertTrue(os.path.exists(os.path.join(base, "out", "rb", "rtl.jsonl")))
+            self.assertFalse(os.path.exists(os.path.join(run, "out")))
+        finally:
+            p.kill(); p.wait()
+
+    def test_rd64_detail(self):
+        r = self.rb.rd64_result(0x5566778811223344, 0x5566778811223344, 1500)
+        self.assertEqual(r["status"], "PASS")
+        r = self.rb.rd64_result(0xFFFFFFFFFFFFFFFF, 0x5566778811223344, 1500)
+        self.assertEqual(r["status"], "FAIL")
+        self.assertIn("all ones", r["detail"])
+        r = self.rb.rd64_result(0x0000000011223344, 0x5566778811223344, 1500)
+        self.assertEqual(r["status"], "FAIL")
+        self.assertNotIn("all ones", r["detail"])
+        self.assertIn("expected 0x5566778811223344", r["detail"])
 
 
 if __name__ == "__main__":

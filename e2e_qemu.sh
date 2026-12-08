@@ -119,7 +119,7 @@ for line in re.findall(r"^===> rtl_sim eerie: .*(?:MMIO|ms/s).*$", log, re.M):
 PYEOF
     FAIL=0
     grep -q '^FAIL' "$RES" && FAIL=1
-    echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES"
+    echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES" | tee -a "$RES"
     exit $FAIL
 fi
 if [ "$CHILI" = 1 ]; then
@@ -176,7 +176,7 @@ PYEOF
     FAIL=0
     grep -q '^FAIL' "$RES" && FAIL=1
     [ "$(grep -c '^PASS' "$RES")" -ge 15 ] || FAIL=1
-    echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES"
+    echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES" | tee -a "$RES"
     exit $FAIL
 fi
 if wait_for "EMU: LSPCI_END" 1500; then ok "guest booted and lspci finished ($((SECONDS - T0)) s)"; else bad "guest did not reach lspci"; fi
@@ -239,5 +239,5 @@ EOF
 FAIL=0
 grep -q '^FAIL' "$RES" && FAIL=1
 [ "$(grep -c '^PASS' "$RES")" -ge 12 ] || FAIL=1
-echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES"
+echo "e2e: $([ $FAIL = 0 ] && echo PASS || echo FAIL) — $RES" | tee -a "$RES"
 exit $FAIL

@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Files that are not source code: documentation, data, images, licence texts.
 NO_HEADER = re.compile(r"(\.md|\.png|\.json|\.jsonl|(^|/)LICENSE|(^|/)COPYING|(^|/)\.gitignore)$")
 # The only GPL files: they build and link the GPL-3.0+ pcieVHost/VProc RC model (THIRD_PARTY_NOTICES.md).
-GPL_ALLOWED = {"rtl/chili/Makefile", "rtl/chili/a7rc_emu/VUserMain2.cpp"}
+GPL_ALLOWED = {"rtl/chili/Makefile", "rtl/chili/a7rc_emu/VUserMain2.cpp", "rtl/eerie/Makefile", "rtl/eerie/tb_eerie.sv"}
 IMAGE_EXT = (".qcow2", ".img", ".iso", ".raw", ".vmdk", ".vdi")
 
 

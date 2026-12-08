@@ -29,6 +29,10 @@ BARs contain).
   **simulated** time (MB/s, MRd→CplD latency) and with the RTL's own config space (in QEMU the guest reads
   card_vfu's copy, which takes the IDs, class and BAR sizes from the RTL).
 - `tools/compare_backends.py --e2e OUT… --rb RB… --md T.md --json T.json` — the table; `make compare` runs it all.
+  A row takes the worst of the lines it matches (FAIL > PASS > N/A). The "e2e verdict" row is `e2e_qemu.sh`'s own
+  verdict (the `e2e: PASS|FAIL` line it appends to `e2e_result.txt`, or `OUT.out` next to the directory); a run
+  without a verdict is FAIL. A `--rb` directory without `result.json` is a FAIL cell. `run_backend.py --out` may be
+  relative (it is made absolute before the simulator starts in `rtl/<top>/run`).
 - `tests/log_diff.py --collapse-poll` — model ↔ card_io (the same register map): their e2e logs must be equal.
   The RTL cores have other register maps, so their logs are compared per test in the table, not record by record;
   repeated `run_backend.py` runs of one core give equal logs (op, offset, value).

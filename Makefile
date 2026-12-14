@@ -63,12 +63,16 @@ e2e-m2:
 
 BACKENDS ?= model card_io chili eerie
 compare:
+	@if [ -d "$(OUT)/cmp" ]; then \
+	    previous=$$(mktemp -d "$(OUT)/previous.XXXXXXXX") && mv "$(OUT)/cmp" "$$previous/"; \
+	fi
 	@mkdir -p $(OUT)/cmp
 	@for b in $(BACKENDS); do ./e2e_qemu.sh $(OUT)/cmp/$$b --backend $$b > $(OUT)/cmp/$$b.out 2>&1 & done; wait
 	@for b in $(filter chili eerie,$(BACKENDS)); do $(PYTHON) tools/run_backend.py --backend $$b --out $(OUT)/cmp/rb_$$b || true; done
 	@[ ! -x rtl/eerie/run-msi/Vtb ] || $(PYTHON) tools/run_backend.py --backend eerie --msi --out $(OUT)/cmp/rb_eerie_msi || true
+	@set --; for d in "$(OUT)"/cmp/rb_*; do [ ! -d "$$d" ] || set -- "$$@" "$$d"; done; \
 	$(PYTHON) tools/compare_backends.py --e2e $(addprefix $(OUT)/cmp/,$(BACKENDS)) \
-	    --rb $(OUT)/cmp/rb_* --md $(OUT)/backends.md --json $(OUT)/backends.json
+	    --rb "$$@" --md $(OUT)/backends.md --json $(OUT)/backends.json
 
 docs:
 	$(PYTHON) card_desc.py map profiles/*/profile.json > docs/REGISTER_MAP.md

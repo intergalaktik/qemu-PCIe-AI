@@ -16,9 +16,8 @@ runs
     WebSocket GUI channel, log, profile switch, and the security checks (Origin/Host, path traversal,
     input validation, body limit, socket permissions, security headers);
   - `test_e2e_verdict.py` — the verdict of `e2e_qemu.sh` without QEMU (`E2E_EMU` points it at a stub that replays
-    recorded serial consoles): all steps pass → exit 0; a guest script that died with `Bus error` while the shell
-    echoed the success marker, any single missing step, a marker that is not at the start of a line, a log
-    without LED writes or INTx → exit 1;
+    recorded serial consoles). It checks that long consoles still pass and that echoed or incomplete markers,
+    missing results, emulator failures and stale or mismatched logs cause exit 1.
   - `test_blink.py` — `guest/blink.py` with a fake BAR and a fake clock (exact write sequence, spacing, count,
     limits, invalid arguments, Ctrl+C leaves the LED off, read-back), then the same function against the
     register model on every profile/level and against the running `card.py` — see
@@ -122,8 +121,33 @@ the buttons through the GUI's WebSocket and checks the console and the JSONL log
 `curl` from the guest to the host GUI at `10.0.2.2` fails (the guest network is isolated; with `EMU_NET=user`
 the same request must succeed instead, which proves the probe works), `blink.py --verify` and the LED chaser write the LED register (the log must hold blink.py's exact `1,0 ×5, 0`
 sequence spanning 0.9–3.0 s), BTN2 arrives in the guest as INTx and BTN3 through the
-status register. It passes only with 12 `PASS` lines and no `FAIL`; console markers are matched at the start
-of a line only. Takes 3–10 minutes under TCG.
+status register. For each button the guest must signal readiness, the GUI client must send the click
+successfully and the guest must report the event. The demo takes 3–10 minutes under TCG.
+
+All backends must report `cfg`, `pio`, `burst`, `rdlat` and `rd64`, emit `EMU: BT_OK` and `EMU: DEMO_END`,
+and exit cleanly. An explicit `BT_FAIL` or any failed check fails the run. Only `model` and `card_io` can
+report `rd64` as `N/A`. The PCI ID reported by `cfg` and the one shown by `lspci` must both match the
+selected device.
+
+Use a separate output directory for each concurrent run. Reusing an output directory moves the previous
+`log/` to `previous.XXXXXXXX/log/` with a unique suffix. The runner must be able to create a fresh
+`e2e_result.txt` and write the `backend` label before launch. A report read or write error fails the run.
+
+- For `model` and `card_io`, the card's single start record must identify `model` and `rtl`, respectively,
+  with the requested board profile and level. The selected variant determines the PCI ID.
+- For `chili` and `eerie`, the RTL trace must begin with the device ID requested by `emu.sh`
+  (`1397:cc00` and `1397:4d32`, respectively) and end with zero errors. The simulator log must contain
+  exactly one result for the selected core, with the complete status `PASS, 0 errors`. A failed
+  checker rule fails the run even when the summary reports zero violations.
+- The full `chili` demo requires the same nonzero BAR2 size in the RTL start record and the guest
+  configuration, plus a passing burst check. The guest must report exactly one `rc=0` result for each
+  of `ep-link-test -c` (`EPLT_C`) and `litepcie_util info` (`LP_INFO`). Both `CHILI_PIO_OK`
+  and `CHILI_MSI_OK` must appear without a failure marker. The DMA command must exit with status zero,
+  check data after warm-up, report zero errors and deliver interrupts. The RTL trace must show
+  a DMA write and at least one successful DMA read. A rejected read (`ur=1`) does not count.
+- Each ep-link-test command, LitePCIe command and named Chili `TEST` runs once. Repeated results
+  fail the run. RTL command results must end with the complete status. A `TEST` line can append details after
+  a space following `PASS`. A partial status such as `PASS_INVALID` fails the check.
 
 ![e2e_qemu.sh result](images/term_host_e2e.png)
 

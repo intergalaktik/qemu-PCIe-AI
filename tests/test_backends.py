@@ -95,6 +95,23 @@ signal.pause()
 
 
 class Compare(unittest.TestCase):
+    def test_compare_cannot_reuse_a_pass_if_the_next_run_stops_before_launch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # Use the real target without picking up optional RTL builds from the checkout.
+            for name in ("Makefile", "e2e_qemu.sh", "tools"):
+                os.symlink(os.path.join(ROOT, name), os.path.join(tmp, name))
+            out = os.path.join(tmp, "x" * 100)  # too long for card.sock, even as root
+            self.e2e_dir(os.path.join(out, "cmp"), "model", ["PASS previous run", "e2e: PASS"])
+            p = subprocess.run(["make", "compare", "BACKENDS=model", "OUT=" + os.path.basename(out), "PYTHON=python3"],
+                               cwd=tmp, capture_output=True, text=True, timeout=30)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            with open(os.path.join(out, "cmp", "model.out")) as f:
+                self.assertIn("too long", f.read())
+            with open(os.path.join(out, "backends.json")) as f:
+                table = json.load(f)
+            self.assertEqual(table["columns"], ["model"])
+            self.assertEqual(table["cells"]["model"]["e2e"]["status"], "FAIL")
+
     def e2e_dir(self, base, backend, lines, console=""):
         d = os.path.join(base, backend)
         os.makedirs(os.path.join(d, "log"))
@@ -102,6 +119,27 @@ class Compare(unittest.TestCase):
         open(os.path.join(d, "e2e_result.txt"), "w").write("\n".join(lines) + "\n")
         open(os.path.join(d, "console.txt"), "w").write(console)
         return d
+
+    def test_failed_rule_overrides_passing_report(self):
+        self.assertFailedRule(["PASS spec checker: Checker: 5 rules, 0 violations", "e2e: PASS"])
+
+    def test_failed_rule_without_checker_summary_still_produces_a_table(self):
+        self.assertFailedRule(["FAIL witness", "e2e: FAIL"])
+
+    def assertFailedRule(self, report):
+        with tempfile.TemporaryDirectory() as base:
+            d = self.e2e_dir(base, "eerie", report)
+            with open(os.path.join(d, "log", "eerie-test.rtl_sim.log"), "w") as f:
+                f.write("===>   TL.CPL-ALL CHECK 10 1 no completion\n")
+            md, js = os.path.join(base, "t.md"), os.path.join(base, "t.json")
+            p = sh(sys.executable, "tools/compare_backends.py", "--e2e", d, "--md", md, "--json", js)
+            self.assertEqual(p.returncode, 0, p.stderr)
+            with open(js) as f:
+                cells = json.load(f)["cells"]["eerie"]
+            self.assertEqual(cells["e2e"]["status"], "FAIL")
+            self.assertEqual(cells["checker"]["status"], "FAIL")
+            with open(md) as f:
+                self.assertIn("TL.CPL-ALL 1", f.read())
 
     def test_table(self):
         base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
@@ -123,7 +161,8 @@ class Compare(unittest.TestCase):
                    "burst": {"status": "PASS", "bar": 0, "writes": 2000, "sim_write_mb_s": 31.0, "sim_read_mb_s": 2.1},
                    "rdlat": {"status": "PASS", "sim_ns_min": 1600, "sim_ns_med": 1616, "sim_ns_max": 4608},
                    "rd64": {"status": "FAIL", "detail": "all ones"}, "msi": {"status": "PASS", "detail": "1 MSI"},
-                   "checker": {"status": "FAIL", "rules": 64, "violations": 1, "failed_rules": ["TL.CPL-ALL"]}},
+                   # A failed rule overrides a contradictory summary from the standalone run.
+                   "checker": {"status": "PASS", "rules": 64, "violations": 0, "failed_rules": ["TL.CPL-ALL"]}},
                   open(os.path.join(rb, "result.json"), "w"))
         md, js = os.path.join(base, "t.md"), os.path.join(base, "t.json")
         p = sh(sys.executable, "tools/compare_backends.py", "--e2e", m, e, "--rb", rb, "--md", md, "--json", js)
@@ -139,10 +178,12 @@ class Compare(unittest.TestCase):
         self.assertTrue(c["eerie"]["e2e"]["detail"].startswith("2 PASS / 3 FAIL / 1 N/A"))
         self.assertEqual(c["eerie"]["e2e"]["status"], "FAIL")
         self.assertEqual(c["eerie+MSI(sim)"]["rb_msi"]["status"], "PASS")
+        self.assertEqual(c["eerie+MSI(sim)"]["rb_checker"]["status"], "FAIL")
         self.assertIn("31.0 MB/s", c["eerie+MSI(sim)"]["sim_wr"]["detail"])
         text = open(md).read()
         self.assertIn("| test | model | eerie | eerie+MSI(sim) |", text)
         self.assertIn("**FAIL** 8-byte read at 0x0", text)
+        self.assertIn("**FAIL** 64 rules, 0 violations (TL.CPL-ALL)", text)
         # repeatable: the same inputs give the same table
         p2 = sh(sys.executable, "tools/compare_backends.py", "--e2e", m, e, "--rb", rb)
         self.assertEqual(p2.stdout.split("Sources:")[0], text.split("Sources:")[0])
@@ -171,18 +212,33 @@ class CompareVerdict(unittest.TestCase):
         self.assertEqual(self.cells(["PASS guest booted and lspci finished (80 s)"], "FAIL")["e2e"]["status"], "FAIL")
         self.assertEqual(self.cells(["PASS guest booted and lspci finished (80 s)"], "PASS")["e2e"]["status"], "PASS")
 
-    def test_verdict_from_the_out_file_next_to_the_dir(self):
-        base = tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))
-        d = Compare.e2e_dir(None, base, "model", ["PASS guest booted and lspci finished (80 s)"])
-        open(d + ".out", "w").write("e2e: PASS — x\n")
+    def test_verdict_requires_one_complete_status(self):
+        lines = ["PASS guest booted"]
+        self.assertEqual(self.cells(lines + ["e2e: PASS"])["e2e"]["status"], "PASS")
+        for result in ("PASS_INVALID", "PASS extra", "FAIL\ne2e: PASS", "PASS\ne2e: PASS_INVALID"):
+            with self.subTest(result=result):
+                self.assertEqual(self.cells(lines, result)["e2e"]["status"], "FAIL")
+
+    def test_only_a_newer_out_can_supply_a_missing_verdict(self):
         sys.path.insert(0, os.path.join(ROOT, "tools"))
         import compare_backends as cb
-        self.assertEqual(cb.e2e_cells(d)[1]["e2e"]["status"], "PASS")
+        with tempfile.TemporaryDirectory() as base:
+            d = Compare.e2e_dir(None, base, "model", ["PASS guest booted and lspci finished (80 s)"])
+            with open(d + ".out", "w") as f:
+                f.write("e2e: PASS — x\n")
+            os.utime(d + ".out", (100, 100))
+            for report_time, expected in ((90, "PASS"), (100, "FAIL"), (110, "FAIL")):
+                with self.subTest(report_time=report_time):
+                    os.utime(os.path.join(d, "e2e_result.txt"), (report_time, report_time))
+                    self.assertEqual(cb.e2e_cells(d)[1]["e2e"]["status"], expected)
 
     def test_row_takes_the_worst_line(self):
-        c = self.cells(["PASS LED chaser: 8 LEDs", "FAIL blink.py in the guest: no blink"], "FAIL")
-        self.assertEqual(c["led"]["status"], "FAIL")
-        self.assertIn("blink.py", c["led"]["detail"])
+        for failure in ("blink.py", "blink.py in the guest: no blink", "log: blink.py sequence 1,0 x5 + 0 at 5 Hz",
+                        "log: blink (>= 10 LED writes) and the 0xFF pattern", "log: expected 32-bit LED writes at BAR0 + 0x100"):
+            with self.subTest(failure=failure):
+                c = self.cells(["PASS LED chaser over all 8 LEDs in the guest", "FAIL " + failure], "FAIL")
+                self.assertEqual(c["led"]["status"], "FAIL")
+                self.assertEqual(c["led"]["detail"], failure)
         c = self.cells(["N/A MSI capability visible: none", "PASS click BTN2 -> INTx in the guest"], "PASS")
         self.assertEqual(c["irq"]["status"], "PASS")
 

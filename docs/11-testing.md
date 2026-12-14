@@ -45,7 +45,9 @@ python3 -m playwright install chromium        # add --with-deps on a fresh machi
 make test
 ```
 
-GitHub Actions runs `make test` on every push (`.github/workflows/test.yml`).
+[GitHub Actions](../.github/workflows/test.yml) runs `make test` and two independent Blink jobs
+on pull requests, pushes to `main` and manual runs. Both QEMU jobs run the bundled script using TCG.
+A failure on one profile leaves the other running so both results remain available.
 
 ### Blink in QEMU
 

@@ -8,6 +8,7 @@ through ctypes works. So every guest example must go through bar.Bar, and bar.Ba
   python3 -m unittest -v tests.test_guest_bar"""
 import ast, os, sys, tempfile, unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUEST = os.path.join(ROOT, "guest")
@@ -21,7 +22,11 @@ class TestBar(unittest.TestCase):
             res = os.path.join(d, "resource0")
             with open(res, "wb") as f:
                 f.write(b"\0" * 4096)
-            b = bar.Bar(os.path.relpath(d, "/sys/bus/pci/devices"))     # a file stands in for sysfs resource0
+            # Redirect just the sysfs open. The mmap and 32-bit accesses use a real file on any host.
+            real_open = os.open
+            with patch.object(bar.os, "open", side_effect=lambda path, flags: real_open(res, flags)) as opened:
+                b = bar.Bar("0000:01:00.0")
+            opened.assert_called_once_with("/sys/bus/pci/devices/0000:01:00.0/resource0", os.O_RDWR | os.O_SYNC)
             b.wr(0x100, 0xA5)
             b.wr(0x13C, 0x1_494F0001)                                   # masked to 32 bits
             self.assertEqual(b.rd(0x100), 0xA5)

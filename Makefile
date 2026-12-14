@@ -22,8 +22,12 @@ unit:
 
 mutation:
 	$(PYTHON) tools/mutate_blink.py
-	@if $(MAKE) -s -C rtl/card_io >/dev/null 2>&1; then $(PYTHON) tools/mutate_card_io.py; \
-	    else echo "mutation (card_io.sv): skipped, Verilator not available"; fi
+	@probe=$$($(MAKE) -s -C rtl/card_io has-verilator) || exit 1; \
+	case "$$(printf '%s\n' "$$probe" | grep -Ex 'yes|no')" in \
+	    yes) $(MAKE) -s -C rtl/card_io && $(PYTHON) tools/mutate_card_io.py ;; \
+	    no) echo "mutation (card_io.sv): skipped, Verilator not available" ;; \
+	    *) echo "Unexpected Verilator probe output" >&2; exit 1 ;; \
+	esac
 
 rtl:
 	$(PYTHON) tools/gen_card_io.py

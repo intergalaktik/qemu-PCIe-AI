@@ -128,7 +128,9 @@ PIDS=()
 QPID=
 cleanup() {
     [ -n "$QPID" ] && kill "$QPID" 2>/dev/null
-    for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
+    if [ "${#PIDS[@]}" -gt 0 ]; then
+        for p in "${PIDS[@]}"; do kill "$p" 2>/dev/null || true; done
+    fi
     wait 2>/dev/null || true
 }
 trap cleanup EXIT
@@ -246,9 +248,9 @@ while :; do
             "${NET[@]}" \
             -pidfile "$RUN/qemu.pid" -nographic -serial mon:stdio <&0 &
         QPID=$!
-        wait "$QPID" || true
+        wait "$QPID" && rc=0 || rc=$?
         QPID=
-        if [ -f "$RUN/profile.request" ]; then rc=3; else kill "$KPID" 2>/dev/null || true; wait "$KPID" 2>/dev/null || true; rc=0; fi
+        if [ -f "$RUN/profile.request" ]; then rc=3; else kill "$KPID" 2>/dev/null || true; wait "$KPID" 2>/dev/null || true; fi
         # chili/eerie: card_vfu closed CMP -> rtl_sim prints its counters and the spec checker's table, then ends
         if [ -n "$SPID" ]; then for _ in $(seq 300); do kill -0 "$SPID" 2>/dev/null || break; sleep 0.1; done; fi
     fi

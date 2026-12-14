@@ -82,6 +82,12 @@ signal.pause()
             self.assertIn("backend_test.py --backend", open(os.path.join(ROOT, "guest", demo)).read(), demo)
         self.assertEqual(set(bt.PROFILES), set(BACKENDS))
 
+    def test_card_io_uses_scratch_in_bar0(self):
+        for backend in ("model", "card_io"):
+            with self.subTest(backend=backend):
+                self.assertEqual(bt.PROFILES[backend]["rw"], [0x130])
+                self.assertEqual(bt.PROFILES[backend]["burst"], (0, [0x130]))
+
     def test_eerie_profile_writes_only_read_write_registers(self):
         # eerie_bar0_app with ADDR_XOR = 8 and EERIE_DBGCNT: 0x20-0x3C read-only (ID, clock, status, counters)
         self.assertTrue(all(o < 0x20 for o in bt.PROFILES["eerie"]["rw"]))

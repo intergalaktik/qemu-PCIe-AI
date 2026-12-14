@@ -9,7 +9,8 @@ Debian 13 itself ships QEMU 10.0, so `deps.sh` takes QEMU from **trixie-backport
 Only a few standard tools must be installed system-wide:
 
 ```sh
-sudo apt install git curl gpgv xz-utils python3 python3-venv build-essential pkg-config debian-archive-keyring
+sudo apt update
+sudo apt install ca-certificates git curl gpgv xz-utils python3 python3-venv build-essential pkg-config debian-archive-keyring
 git clone https://github.com/intergalaktik/qemu-PCIe-AI.git
 cd qemu-PCIe-AI
 ./deps.sh
@@ -25,13 +26,15 @@ or `EMU_DEPS`):
 - `vfu/card_vfu`, the vfio-user server of the emulator;
 - the Debian 13 generic cloud image for the guest (about 400 MB).
 
-Every download is verified: the Debian `InRelease` signature with `gpgv`, every package by its SHA256 and the
-guest image by `SHA512SUMS` (details in [SECURITY.md](../SECURITY.md)).
+`deps.sh` verifies the Debian `InRelease` signature with `gpgv` and checks each package against its SHA-256.
+The default guest image is a dated Debian release. Its SHA-512 is pinned in `deps.sh`.
+Only a custom `EMU_IMAGE_URL` uses the download server's `SHA512SUMS` (see [SECURITY.md](../SECURITY.md)).
 
 ![deps.sh output](images/term_host_deps.png)
 
-`deps.sh` can be run again at any time; it reuses what is already downloaded and refreshes the guest image
-when Debian publishes a newer one.
+Running `make deps` calls the same script. It reuses a matching guest image even when a newer Debian
+release is available. After installation, run [Blink in QEMU](11-testing.md#blink-in-qemu) with
+`make blink PROFILE=pcie` or `make blink PROFILE=m2`.
 
 ## Option B — with root
 

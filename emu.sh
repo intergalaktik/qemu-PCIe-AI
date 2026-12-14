@@ -4,7 +4,7 @@
 #
 #   ./emu.sh [--profile pcie|m2] [--variant eerie] [--level target|led_only|led_blink]
 #            [--image GUEST.qcow2] [--arch x86_64|aarch64] [--gui 127.0.0.1:8765] [--gui-host NAME]
-#            [--backend model|card_io|chili|eerie] [--rtl-time real|step] [--demo] [--no-qemu]
+#            [--backend model|card_io|chili|eerie] [--rtl-time real|step] [--demo|--blink-only] [--no-qemu]
 #
 # --backend model (default): the Python model of the card's register map (card_desc.py).
 # --backend card_io (alias: rtl): the card answers from its own RTL — the generated rtl/card_io/card_io.sv
@@ -23,6 +23,8 @@
 # sets a root password and copies the examples from guest/ to /opt/emu. Nothing is installed: lspci (pciutils),
 # python3 and curl are already in the image, so the guest needs no network.
 # --demo: the guest runs guest_demo.sh by itself (lspci, blink.py, waits for button clicks) and powers off.
+# --blink-only: run just the finite Blink case and power off (model or card_io).
+# EMU_BLINK_SCRIPT selects the input file only in this mode. The guest path stays /opt/emu/blink.py.
 # Clicking "PCIe card / M.2 module" in the GUI restarts the card and QEMU with the other profile.
 #
 # Environment: QEMU=<qemu-system-*>, QEMU_L=<firmware dir>, EMU_DEPS=<deps.sh dir, default ./.deps>,
@@ -47,6 +49,7 @@ while [ $# -gt 0 ]; do
     --gui) GUI=$2; shift ;;
     --gui-host) GUI_HOSTS+=(--gui-host "$2"); shift ;;
     --demo) DEMO=1 ;;
+    --blink-only) DEMO=blink ;;
     --no-qemu) NO_QEMU=1 ;;
     -h|--help) sed -n '3,/^set -e/{/^set -e/!p}' "$0"; exit 0 ;;
     *) echo "emu.sh: unknown argument $1" >&2; exit 2 ;;
@@ -60,6 +63,10 @@ case $BACKEND in
     *) echo "emu.sh: unknown backend '$BACKEND': --backend must be model, card_io, chili or eerie" >&2; exit 2 ;;
 esac
 RTL_TOP=; case $BACKEND in chili|eerie) RTL_TOP=$BACKEND ;; esac   # a whole PCIe core behind the BFM's RC (CMP v2)
+if [ "$DEMO" = blink ] && { [ -n "$RTL_TOP" ] || [ "$NO_QEMU" = 1 ]; }; then
+    echo "emu.sh: --blink-only requires a QEMU guest with model or card_io" >&2
+    exit 2
+fi
 RTL_RUN=$HERE/rtl/$BACKEND/run
 [ "$BACKEND" = eerie ] && [ "${EMU_EERIE_MSI:-0}" = 1 ] && RTL_RUN=$HERE/rtl/eerie/run-msi
 case $RTL_TIME in real|step) ;; *) echo "emu.sh: --rtl-time must be real or step" >&2; exit 2 ;; esac
@@ -163,8 +170,14 @@ write_files:
 EOF
     for f in bar.py blink.py led_chaser.py button_event.py guest_demo.sh chili_test.py chili_demo.sh backend_test.py \
              eerie_demo.sh; do
+        src=$HERE/guest/$f
+        if [ "$DEMO" = blink ] && [ "$f" = blink.py ]; then
+            src=${EMU_BLINK_SCRIPT-"$src"}
+            [ -f "$src" ] && [ -s "$src" ] || { echo "emu.sh: missing or empty Blink script" >&2; exit 2; }
+        fi
+        encoded=$(base64 -w0 < "$src")
         printf '  - path: /opt/emu/%s\n    permissions: "0755"\n    encoding: b64\n    content: %s\n' \
-            "$f" "$(base64 -w0 "$HERE/guest/$f")"
+            "$f" "$encoded"
     done
     # chili: the lab's test program (static) and LitePCIe's driver + litepcie_util (rtl/chili/guest_litepcie.sh)
     [ -n "$RTL_TOP" ] && for f in ep-link-test litepcie.ko litepcie_util; do
@@ -176,16 +189,18 @@ EOF
 runcmd:
   - [sh, -c, "echo 'EMU: READY' > /dev/console"]
 EOF
-    if [ "$DEMO" = 1 ]; then
+    if [ "$DEMO" != 0 ]; then
         cat <<EOF
-  - [sh, -c, "EMU_BACKEND=$BACKEND EMU_TIMEOUT=${EMU_TIMEOUT:-300} EMU_GUI_PORT=${GUI##*:} bash /opt/emu/${RTL_TOP:-guest}_demo.sh > /dev/console 2>&1; sleep 1; poweroff"]
+  - [sh, -c, "EMU_DEMO=$DEMO EMU_BACKEND=$BACKEND EMU_TIMEOUT=${EMU_TIMEOUT:-300} EMU_GUI_PORT=${GUI##*:} bash /opt/emu/${RTL_TOP:-guest}_demo.sh > /dev/console 2>&1; sleep 1; poweroff"]
 EOF
     fi
 } >"$SEED/user-data"
 chmod 600 "$SEED/user-data"
 if [ "$NO_QEMU" = 0 ]; then
     read -ra NET < <(net_args) && [ ${#NET[@]} -gt 0 ] || exit 2
-    echo "emu.sh: guest login root / $PASSWORD (serial console in this terminal; Ctrl-a x quits QEMU)" >&2
+    if [ "$DEMO" = 0 ]; then
+        echo "emu.sh: guest login root / $PASSWORD (serial console in this terminal; Ctrl-a x quits QEMU)" >&2
+    fi
 fi
 
 ACCEL=${EMU_ACCEL:-}
@@ -250,7 +265,15 @@ while :; do
         QPID=$!
         wait "$QPID" && rc=0 || rc=$?
         QPID=
-        if [ -f "$RUN/profile.request" ]; then rc=3; else kill "$KPID" 2>/dev/null || true; wait "$KPID" 2>/dev/null || true; fi
+        if [ -f "$RUN/profile.request" ]; then
+            rc=3
+        else
+            kill "$KPID" 2>/dev/null || true
+            wait "$KPID" 2>/dev/null && card_rc=0 || card_rc=$?
+            if [ "$DEMO" = blink ] && [ "$rc" = 0 ]; then
+                rc=$card_rc
+            fi
+        fi
         # chili/eerie: card_vfu closed CMP -> rtl_sim prints its counters and the spec checker's table, then ends
         if [ -n "$SPID" ]; then for _ in $(seq 300); do kill -0 "$SPID" 2>/dev/null || break; sleep 0.1; done; fi
     fi

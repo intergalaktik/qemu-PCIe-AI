@@ -4,6 +4,7 @@
 
   python3 -m unittest -v tests.test_backends          (about 1 s; nothing is simulated)"""
 import json, os, subprocess, sys, tempfile, unittest
+from pathlib import Path
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "guest"))
@@ -18,6 +19,40 @@ def sh(*args, env=None):
 
 
 class Selection(unittest.TestCase):
+    def test_blink_reports_card_shutdown_failure(self):
+        # Exercise the launcher with a card that fails on SIGTERM and a QEMU stand-in.
+        with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+            root = Path(tmp)
+            (root / "emu.sh").symlink_to(Path(ROOT) / "emu.sh")
+            (root / "guest").symlink_to(Path(ROOT) / "guest")
+            (root / "vfu").mkdir()
+            (root / "card.py").write_text("""
+import os, signal, socket, sys
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(42))
+sock = socket.socket(socket.AF_UNIX)
+sock.bind(os.path.join(os.environ["EMU_RUN"], "card.sock"))
+signal.pause()
+""")
+            qemu = root / "qemu"
+            qemu.write_text('#!/bin/sh\necho "vfio-user-pci options"\n')
+            qemu.chmod(0o700)
+            (root / "vfu/card_vfu").symlink_to(qemu)
+            p = sh(str(root / "emu.sh"), "--blink-only", "--arch", "x86_64",
+                   "--gui-host", "localhost", "--image", str(qemu),
+                   env={"QEMU": str(qemu), "EMU_RUN": tmp, "EMU_NET": "none"})
+            self.assertEqual(p.returncode, 42, p.stderr)
+
+    def test_blink_rejects_bad_inputs_before_boot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = os.path.join(tmp, "missing blink.py")
+            for arg, reason in (("SCRIPT=" + missing, "not a regular file"),
+                                ("SCRIPT=", "not a regular file"),
+                                ("PROFILE=unknown", "PROFILE must be m2 or pcie")):
+                with self.subTest(arg=arg):
+                    p = sh("make", "blink", arg, env={"QEMU": os.path.join(tmp, "no-qemu")})
+                    self.assertNotEqual(p.returncode, 0)
+                    self.assertIn(reason, p.stderr)
+
     def test_unknown_backend_is_a_clear_error(self):
         for prog in (["./emu.sh", "--no-qemu"], ["./e2e_qemu.sh", tempfile.mkdtemp(dir=os.environ.get("TMPDIR"))]):
             p = sh(*prog, "--backend", "verilog")

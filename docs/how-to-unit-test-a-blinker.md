@@ -13,7 +13,7 @@ a few slow ones at the top, and every layer checks something the layer below can
 | 1. unit | `blink()` + fake BAR + fake clock | exact write sequence, spacing, count, limits, errors, Ctrl+C, read-back | 0.5 s | `tests/test_blink.py` |
 | — mutation | 14 broken copies of `blink.py` | the unit tests actually catch broken code | 8 s | `tools/mutate_blink.py` |
 | 2. card model | `blink()` + `card_desc.Model` | the register map turns those writes into the right LED on every profile/level | in 1 | `tests/test_blink.py` |
-| 3. card process | `blink()` + `card.py` over its CMP socket | the emulator process logs exactly that sequence, the GUI follows | 0.3 s | `tests/test_blink.py` |
+| 3. card process | `blink()` + `card.py` over its CMP socket | PCIe timing and M.2 LED1 output with the link up | 0.3 s | `tests/test_blink.py` |
 | 4. e2e QEMU | `blink.py` in a Linux guest, MMIO through vfio-user | real kernel, real sysfs `resource0`, real `mmap`; the log holds the sequence at 5 Hz | 3–10 min | `e2e_qemu.sh` |
 | 5. hardware | `blink.py --verify` on the card in a CM5 | the real RTL answers the read-back; a logic analyzer measures the LED pin | by hand | below |
 
@@ -77,6 +77,8 @@ The tests then assert on the recording, not on a picture:
 | Ctrl+C | `test_ctrl_c_at_any_point_leaves_led_off` | interrupted in each of the 6 sleeps → last write is `0x100←0` |
 | failing write | `test_failing_write_still_tries_to_turn_led_off` | an `OSError` on a write → LED still written off |
 | read-back | `test_verify_reads_after_every_write`, `test_dead_register_is_detected_…` | `--verify` reads after every write; a register that ignores writes → `ReadBackError`, exit 1, LED off |
+
+The following sample output predates the M.2 process test. Run the suite for current counts.
 
 ```text
 $ python3 -m pytest -v tests/test_blink.py
@@ -165,7 +167,15 @@ with a fake BAR cannot know that on the level-A bitstream "LED0" is a different 
 
 ![GUI while blink() drives card.py over CMP: every write followed by its read-back, 0.1 s apart](images/gui_pcie_blink_unit_layer3.png)
 
+The M.2 process case uses a fake clock for five cycles at 5 Hz on `led_only`. It shares the trace
+check with [the isolated QEMU case](11-testing.md#blink-in-qemu). Each LED read includes the register
+value (`v`) and a sample of the resolved outputs (`led`).
+
 ## 4. End to end in QEMU: the log must contain the sequence
+
+Use `make blink PROFILE=pcie` for LED0 or `make blink PROFILE=m2` for LED1 with link up.
+Both accept [a separate script via SCRIPT=](11-testing.md#blink-in-qemu). The full demo below
+uses `target`, which also supports the chaser and buttons.
 
 `e2e_qemu.sh` boots a Debian guest; `guest_demo.sh` runs `python3 blink.py --hz 5 --count 5 --verify` through
 the guest kernel's sysfs `resource0` and `mmap`, vfio-user and `card_vfu`. Besides the `EMU: BLINK_OK` console
@@ -212,8 +222,9 @@ On the real card (in a CM5) the emulator is gone, so check the two things only h
 sudo python3 blink.py --hz 5 --count 5 --verify; echo "exit $?"      # expect: exit 0
 ```
 
-A bitstream without the LED register, a dead link (reads return `0xffffffff`, bit 0 = 1 after an off write) or
-a wrong BAR all end with `blink.py: LED register 0x100: wrote 0, read back 0xffffffff` and exit 1.
+A read of `0xffffffff` after an OFF write fails because bit 0 is high. Ordinary RAM at the same
+offset can return every written value even when there is no LED connected. On `target` a hardware
+override at `0x104` can also hold the output high. Check the output separately.
 
 **Timing on the pin.** Read-back proves the register, not the LED. Put a logic analyzer on the LED pin —
 LED0 = D9 = `IO_EB_A7` on the `target` level; on the openCologne level-A bitstream (`led_only`) bit 0 drives

@@ -41,6 +41,7 @@ With `--profile m2` the guest sees the M.2 module the same way:
 | `--gui-host NAME` | name or address you open in the browser when the GUI listens on `0.0.0.0` (required there; repeatable) |
 | `--image FILE.qcow2` | another guest image |
 | `--demo` | the guest runs `guest_demo.sh` by itself and powers off |
+| `--blink-only` | run five cycles at 5 Hz in the guest and power off. Use [`make blink`](11-testing.md#blink-in-qemu) for the automated verdict |
 | `--no-qemu` | only the model and the GUI (for GUI work; a test client can play the guest) |
 
 | Environment | Meaning |

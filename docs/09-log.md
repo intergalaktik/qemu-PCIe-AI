@@ -24,6 +24,7 @@ The same log panel with the M.2 module:
 | `bar`, `off`, `size` | BAR number, offset and access size in bytes |
 | `reg` | register name from the map (if the offset is a register) |
 | `v` | value read/written, INTx level, IRQ mode … |
+| `led` | LED output bit mask sampled by the model on the 32-bit `LED` register reads used by Blink. On M.2 `led_only`, a read of `v = "0x0"` gives `led = 1` while the link is up because LED0 indicates the link. |
 | `i`, `btn` | button index (0-based) and its label on the board (`BTN1`…`BTN3`) |
 
 Example — BTN2 pressed and released with INTx, the guest reading and clearing the event:

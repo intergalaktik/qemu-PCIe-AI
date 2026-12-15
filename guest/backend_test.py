@@ -19,10 +19,10 @@ import argparse, ctypes, glob, json, mmap, os, random, statistics, sys, time
 
 # per backend: IDs it may have, read/write storage in BAR0 (offsets), the burst window (bar, offsets)
 PROFILES = {
-    # the Python model and card_io: the card_io register map (maps/card_io_v1.json): only SCRATCH (0x30) is plain
+    # the Python model and card_io: the card_io register map (maps/card_io_v1.json): only SCRATCH (BAR0 + 0x130) is plain
     # storage; LED/BLINK are outputs; the rest are buttons, counters and interrupt registers
-    "model":   {"ids": ("cc00:cc00", "1397:4d32"), "rw": [0x30], "burst": (0, [0x30]), "pair": None},
-    "card_io": {"ids": ("cc00:cc00", "1397:4d32"), "rw": [0x30], "burst": (0, [0x30]), "pair": None},
+    "model":   {"ids": ("cc00:cc00", "1397:4d32"), "rw": [0x130], "burst": (0, [0x130]), "pair": None},
+    "card_io": {"ids": ("cc00:cc00", "1397:4d32"), "rw": [0x130], "burst": (0, [0x130]), "pair": None},
     # chili openCologne-PCIE: BAR0 0x000-0xEFF is the firmware's PIO memory (below the MSI doorbell 0xF80),
     # BAR2 the Burst PIO block RAM (ep-link-test -b 0 / -b 2)
     "chili":   {"ids": ("1397:cc00",), "rw": list(range(0x000, 0xF00, 4)), "burst": (2, list(range(0, 4096, 4))),

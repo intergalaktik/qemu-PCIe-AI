@@ -394,8 +394,10 @@ class Model:
         if size == 8:
             return v | (self.read(bar, off + 4) << 32)
         v = (v >> (8 * (off & 3))) & ((1 << (8 * size)) - 1)
-        self._log(src="guest", op="rd", bar=bar, off=f"{off:#05x}", size=size, v=f"{v:#x}",
-                  reg=self._name(bar, off & ~3))
+        reg = self._name(bar, off & ~3)
+        # A register can read back correctly while the output is overridden.
+        pins = {"led": self.led()} if reg == "LED" else {}
+        self._log(src="guest", op="rd", bar=bar, off=f"{off:#05x}", size=size, v=f"{v:#x}", reg=reg, **pins)
         return v
 
     def write(self, bar, off, v, size=4):

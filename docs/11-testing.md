@@ -16,9 +16,8 @@ runs
     WebSocket GUI channel, log, profile switch, and the security checks (Origin/Host, path traversal,
     input validation, body limit, socket permissions, security headers);
   - `test_e2e_verdict.py` — the verdict of `e2e_qemu.sh` without QEMU (`E2E_EMU` points it at a stub that replays
-    recorded serial consoles): all steps pass → exit 0; a guest script that died with `Bus error` while the shell
-    echoed the success marker, any single missing step, a marker that is not at the start of a line, a log
-    without LED writes or INTx → exit 1;
+    recorded serial consoles). It checks that long consoles still pass and that echoed or incomplete markers,
+    missing results, emulator failures and stale or mismatched logs cause exit 1.
   - `test_blink.py` — `guest/blink.py` with a fake BAR and a fake clock (exact write sequence, spacing, count,
     limits, invalid arguments, Ctrl+C leaves the LED off, read-back), then the same function against the
     register model on every profile/level and against the running `card.py` — see
@@ -45,7 +44,49 @@ python3 -m playwright install chromium        # add --with-deps on a fresh machi
 make test
 ```
 
-GitHub Actions runs `make test` on every push (`.github/workflows/test.yml`).
+[GitHub Actions](../.github/workflows/test.yml) runs `make test` and two independent Blink jobs
+on pull requests, pushes to `main` and manual runs. Both QEMU jobs run the bundled script using TCG.
+A failure on one profile leaves the other running so both results remain available.
+
+### Blink in QEMU
+
+On a [Linux host](01-install-linux.md) with the build tools installed, prepare the dependencies once
+and choose a profile. Each invocation boots a fresh Debian guest with no network interface.
+
+```sh
+make deps
+make blink PROFILE=pcie
+make blink PROFILE=m2    # also the default for make blink
+```
+
+| Profile | Board | Model level | Expected LED vector for five cycles | Final vector |
+|---|---|---|---|---|
+| `pcie` | ulx5-PCIe-1x | `target` | `0x01 → 0x00` (LED0) | `0x00` |
+| `m2` | ULX5M-M2 v002 | `led_only` | `0x03 → 0x01` (LED1, LED0 shows link) | `0x01` |
+
+Both cases use the Python model. The M.2 Blink test explicitly selects `led_only`. An interactive
+`./emu.sh --profile m2` defaults to `target`. See [the register map](REGISTER_MAP.md) for the differences.
+
+To check a Blink script from another checkout, pass its path on the make command line:
+
+```sh
+make blink PROFILE=pcie SCRIPT="/absolute/path/to/blink.py"
+make blink PROFILE=m2 SCRIPT="/absolute/path/to/blink.py"
+```
+
+Relative paths are resolved in the simulator root. Without `SCRIPT=`, the input is
+[guest/blink.py](../guest/blink.py). An explicitly empty, missing or unreadable input fails the check.
+The runner copies only the selected script into a private directory. The guest runs it as
+`/opt/emu/blink.py --hz 5 --count 5 --verify` with Python 3 and the simulator's
+[bar.py](../guest/bar.py). No other files from the external directory are installed.
+The guest reports both SHA-256 digests before execution. The host compares them with the selected
+files, checks for a single success marker and requires a clean emulator exit. This detects accidental
+file substitution. It is not a security guarantee against hostile guest code.
+
+The card trace must show the expected profile, level and exactly eleven 32-bit write/read pairs
+at BAR0 + `0x100`. Each read samples the resolved LED vector. The last write repeats OFF.
+The first and last writes must be 0.9–3.0 seconds apart on the host. The unit tests check each
+deadline with a fake clock. Hardware timing needs a pin measurement.
 
 ### Backend selection and the comparison table (`tests/test_backends.py`)
 
@@ -66,7 +107,7 @@ With Verilator installed, `make test` also runs the scripted session `tests/sess
 on the Python model and on the generated `card_io.sv` under Verilator, for every level, and requires
 `tests/log_diff.py` to find no difference; `tools/mutate_card_io.py` then builds 4 broken copies of `card_io.sv`
 (W1C as RW, MSI for every bit, a counter that skips writes, byte enables ignored) and requires each to change the
-log. Without Verilator these tests are skipped. `make check` fails if `card_io.sv` is not what the map generates.
+log. An absent Verilator skips these tests. A build failure with Verilator present fails the run. `make check` fails if `card_io.sv` is not what the map generates.
 
 ## `make e2e` — the whole chain with a QEMU guest
 
@@ -80,8 +121,33 @@ the buttons through the GUI's WebSocket and checks the console and the JSONL log
 `curl` from the guest to the host GUI at `10.0.2.2` fails (the guest network is isolated; with `EMU_NET=user`
 the same request must succeed instead, which proves the probe works), `blink.py --verify` and the LED chaser write the LED register (the log must hold blink.py's exact `1,0 ×5, 0`
 sequence spanning 0.9–3.0 s), BTN2 arrives in the guest as INTx and BTN3 through the
-status register. It passes only with 12 `PASS` lines and no `FAIL`; console markers are matched at the start
-of a line only. Takes 3–10 minutes under TCG.
+status register. For each button the guest must signal readiness, the GUI client must send the click
+successfully and the guest must report the event. The demo takes 3–10 minutes under TCG.
+
+All backends must report `cfg`, `pio`, `burst`, `rdlat` and `rd64`, emit `EMU: BT_OK` and `EMU: DEMO_END`,
+and exit cleanly. An explicit `BT_FAIL` or any failed check fails the run. Only `model` and `card_io` can
+report `rd64` as `N/A`. The PCI ID reported by `cfg` and the one shown by `lspci` must both match the
+selected device.
+
+Use a separate output directory for each concurrent run. Reusing an output directory moves the previous
+`log/` to `previous.XXXXXXXX/log/` with a unique suffix. The runner must be able to create a fresh
+`e2e_result.txt` and write the `backend` label before launch. A report read or write error fails the run.
+
+- For `model` and `card_io`, the card's single start record must identify `model` and `rtl`, respectively,
+  with the requested board profile and level. The selected variant determines the PCI ID.
+- For `chili` and `eerie`, the RTL trace must begin with the device ID requested by `emu.sh`
+  (`1397:cc00` and `1397:4d32`, respectively) and end with zero errors. The simulator log must contain
+  exactly one result for the selected core, with the complete status `PASS, 0 errors`. A failed
+  checker rule fails the run even when the summary reports zero violations.
+- The full `chili` demo requires the same nonzero BAR2 size in the RTL start record and the guest
+  configuration, plus a passing burst check. The guest must report exactly one `rc=0` result for each
+  of `ep-link-test -c` (`EPLT_C`) and `litepcie_util info` (`LP_INFO`). Both `CHILI_PIO_OK`
+  and `CHILI_MSI_OK` must appear without a failure marker. The DMA command must exit with status zero,
+  check data after warm-up, report zero errors and deliver interrupts. The RTL trace must show
+  a DMA write and at least one successful DMA read. A rejected read (`ur=1`) does not count.
+- Each ep-link-test command, LitePCIe command and named Chili `TEST` runs once. Repeated results
+  fail the run. RTL command results must end with the complete status. A `TEST` line can append details after
+  a space following `PASS`. A partial status such as `PASS_INVALID` fails the check.
 
 ![e2e_qemu.sh result](images/term_host_e2e.png)
 

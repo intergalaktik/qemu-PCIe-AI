@@ -56,7 +56,7 @@ python3 button_event.py --mode poll      # the same through the status register
 | Button click → event in the guest | [docs/08-buttons.md](docs/08-buttons.md) |
 | The log | [docs/09-log.md](docs/09-log.md) |
 | Adding a new card | [docs/10-new-card.md](docs/10-new-card.md) |
-| Tests (`make test`, end-to-end with QEMU) | [docs/11-testing.md](docs/11-testing.md) |
+| Tests (`make test`, `make blink` for PCIe and M.2 in QEMU, full end-to-end demo) | [docs/11-testing.md](docs/11-testing.md) |
 | How to unit-test a blinker (test pyramid, fake BAR, mutation check) | [docs/how-to-unit-test-a-blinker.md](docs/how-to-unit-test-a-blinker.md) |
 | Architecture and the CMP protocol | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Register map (generated) | [docs/REGISTER_MAP.md](docs/REGISTER_MAP.md) |
@@ -72,7 +72,7 @@ Every screenshot in `docs/images/` was taken from the running emulator by
 
 | Path | Role |
 |---|---|
-| `emu.sh` | starts card + QEMU (cloud-init from a read-only seed disk, no root, isolated guest network); `--demo`, `--no-qemu` |
+| `emu.sh` | starts card + QEMU (cloud-init from a read-only seed disk, no root, isolated guest network); `--demo`, `--blink-only`, `--no-qemu` |
 | `card.py` | the card process: model + CMP server + HTTP/WebSocket GUI + JSONL log |
 | `card_desc.py` | profile/map loader and validator, reference register model, register map generator |
 | `cmproto.py` | CMP frames (card ↔ model protocol) and a synchronous test client |

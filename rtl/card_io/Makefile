@@ -12,8 +12,13 @@ SV := card_io.sv card_bar0.sv
 LEVELS := target:0 led_only:1 led_blink:2
 BINS := $(foreach l,$(LEVELS),obj_$(word 1,$(subst :, ,$(l)))/rtl_sim)
 
-.PHONY: all lint synth clean
+.PHONY: all lint synth clean has-verilator
 all: $(BINS)
+
+has-verilator:
+	@# Let the shell parse quoted paths and wrappers just as it does for the build.
+	@set -- $(VERILATOR); \
+	if command -v "$$1" >/dev/null; then echo yes; else echo no; fi
 
 obj_%/rtl_sim: $(SV) rtl_sim.cpp Makefile
 	$(VERILATOR) --cc --exe --build -O3 -j 4 -Wno-fatal --top-module card_bar0 \

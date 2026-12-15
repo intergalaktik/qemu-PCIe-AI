@@ -31,14 +31,25 @@ def jsonl(path):
     return [json.loads(x) for x in text(path).splitlines() if x.strip()]
 
 
-def have_rtl():
-    try:
-        return rb.build()
-    except (rb.RtlError, OSError):
-        return False
+# Inherited Make flags such as --trace add diagnostics around the probe's answer.
+probe = subprocess.check_output(["make", "-s", "-C", RTL_DIR, "has-verilator"], text=True)
+answers = [line for line in probe.splitlines() if line in ("yes", "no")]
+if len(answers) != 1:
+    raise rb.RtlError("Unexpected Verilator probe output")
+HAVE_RTL = answers == ["yes"]
+if HAVE_RTL and not rb.build():
+    raise rb.RtlError("missing RTL simulator after build")
 
 
-HAVE_RTL = have_rtl()
+class VerilatorProbe(unittest.TestCase):
+    def test_quoted_executable_path_with_spaces(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tool = os.path.join(tmp, "tool dir", "verilator")
+            os.mkdir(os.path.dirname(tool))
+            os.symlink(sys.executable, tool)
+            output = subprocess.check_output(
+                ["make", "-s", "-C", RTL_DIR, f'VERILATOR="{tool}"', "has-verilator"], text=True)
+            self.assertIn("yes", output.splitlines())
 
 
 class Generator(unittest.TestCase):

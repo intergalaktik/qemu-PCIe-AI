@@ -18,6 +18,14 @@ for _ in $(seq 120); do
 done
 sleep 1
 mark() { printf '\nEMU: %s\n' "$*"; }        # a marker always starts on a fresh line
+blink() { python3 blink.py --hz 5 --count 5 --verify && mark BLINK_OK; }
+if [ "${EMU_DEMO:-}" = blink ]; then
+    script=$(sha256sum blink.py) || exit 1
+    helper=$(sha256sum bar.py) || exit 1
+    mark "BLINK_SOURCE ${script%% *} ${helper%% *}"
+    blink || { mark BLINK_FAIL; exit 1; }
+    exit 0
+fi
 mark "GUEST $(uname -srm) (getty: $W)"
 mark "LSPCI_BEGIN"
 if command -v lspci >/dev/null; then
@@ -38,7 +46,7 @@ elif curl -s -o /dev/null --connect-timeout 5 -m 8 "http://10.0.2.2:$P/api/state
 else mark "HOST_LOOPBACK_BLOCKED 10.0.2.2:$P (curl exit $?)"; fi
 # the same BAR tests as the RTL backends (tools/compare_backends.py): SCRATCH only, the LEDs stay as they are
 python3 backend_test.py --backend "${EMU_BACKEND:-model}" --n 100 --burst 500 --reads 50 && mark BT_OK || mark "BT_FAIL rc=$?"
-python3 blink.py --hz 5 --count 5 --verify && mark BLINK_OK
+blink
 python3 led_chaser.py
 mark WAIT_BUTTON_IRQ
 python3 button_event.py --mode irq --count 2 --timeout "$T" && mark BUTTON_IRQ_OK

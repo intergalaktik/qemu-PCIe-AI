@@ -28,7 +28,7 @@ E2E_ROWS = [
     ("bt_burst", "burst: posted writes, then read back", r"backend_test burst"),
     ("bt_rdlat", "read latency (single 4-byte reads)", r"backend_test rdlat"),
     ("bt_rd64", "8-byte read (2-DW MRd)", r"backend_test rd64"),
-    ("led", "LED / blink block", r"(?:blink\.py in the guest|LED chaser)"),
+    ("led", "LED / blink block", r"blink\.py\b|LED chaser|LED writes"),
     ("irq", "interrupt in the guest", r"(?:click BTN2 -> INTx|MSI in the guest during dma_test|interrupt:|MSI capability visible|the INTx event)"),
     ("dma", "DMA (bus master) in the guest", r"(?:litepcie_util dma_test|DMA:)"),
     ("checker", "BFM spec checker (rules / violations)", r"spec checker:"),
@@ -54,8 +54,13 @@ def read(p, default=""):
 
 
 def e2e_cells(out):
-    res = read(os.path.join(out, "e2e_result.txt")).splitlines()
-    be = read(os.path.join(out, "backend")).strip() or "?"
+    report = os.path.join(out, "e2e_result.txt")
+    res = read(report).splitlines()
+    be = read(os.path.join(out, "backend")).strip()
+    if not be:
+        # make compare names each directory before the runner can write its label.
+        name = os.path.basename(os.path.normpath(out))
+        return name if name in ORDER else "?", {"e2e": {"status": "FAIL", "detail": "missing backend label"}}
     cells = {}
     for key, _, rx in E2E_ROWS:
         for line in res:
@@ -67,12 +72,19 @@ def e2e_cells(out):
             cells[key] = {"status": st, "detail": det}
     # the verdict is e2e_qemu.sh's own (its last line, in e2e_result.txt or in the OUT.out next to the dir); without
     # it the run did not finish, so FAIL — never PASS from a short list of lines (QA TASK-6379 N3)
+    found = [line for line in res if line.startswith("e2e:")]
+    if not found:
+        # A manual rerun rewrites the report but can leave a previous .out behind.
+        capture = os.path.normpath(out) + ".out"
+        try:
+            if os.stat(capture).st_mtime_ns > os.stat(report).st_mtime_ns:
+                found = re.findall(r"^e2e:.*$", read(capture), re.M)
+        except OSError:
+            pass  # No evidence that the capture is newer.
     verdict = None
-    for src in (os.path.join(out, "e2e_result.txt"), os.path.normpath(out) + ".out"):
-        found = re.findall(r"^e2e: (PASS|FAIL)", read(src), re.M)
-        if found:
-            verdict = found[-1]
-            break
+    if len(found) == 1:
+        match = re.fullmatch(r"e2e: (PASS|FAIL)(?: — .+)?", found[0])
+        verdict = match.group(1) if match else None
     n = {s: sum(1 for x in res if x.startswith(s + " ")) for s in ("PASS", "FAIL", "N/A")}
     status = "FAIL" if (verdict != "PASS" or n["FAIL"] or not n["PASS"]) else "PASS"
     cells["e2e"] = {"status": status, "detail": f"{n['PASS']} PASS / {n['FAIL']} FAIL / {n['N/A']} N/A"
@@ -89,7 +101,12 @@ def e2e_cells(out):
                                                           f"({float(m.group(2)):.1f} ms in {float(m.group(1)):.0f} s)"}
         rules = re.findall(r"^===>   ([A-Z][A-Z0-9.-]+) +\S+ +\d+ +([1-9]\d*) ", log, re.M)
         if rules:
-            cells["checker"]["detail"] += " — " + ", ".join(f"{r} {n}" for r, n in rules)
+            if cells["e2e"]["status"] == "PASS":
+                cells["e2e"] = {"status": "FAIL", "detail": "failed RTL rule contradicts script verdict"}
+            # A damaged witness can leave the E2E report without a checker summary.
+            checker = cells.setdefault("checker", {"detail": "missing checker summary"})
+            checker["status"] = "FAIL"
+            checker["detail"] += " — " + ", ".join(f"{r} {n}" for r, n in rules)
     bt = re.findall(r"^EMU: BT_JSON (.*)$", read(os.path.join(out, "console.txt")).replace("\r", ""), re.M)
     if bt:
         try:
@@ -121,8 +138,9 @@ def rb_cells(d):
     c["rb_rd64"] = {"status": r["rd64"]["status"], "detail": r["rd64"].get("detail", "")}
     c["rb_msi"] = {"status": r["msi"]["status"], "detail": r["msi"].get("detail", "")}
     ch = r["checker"]
-    c["rb_checker"] = {"status": ch["status"], "detail": f"{ch['rules']} rules, {ch['violations']} violations"
-                                                         + (f" ({', '.join(ch['failed_rules'])})" if ch["failed_rules"] else "")}
+    c["rb_checker"] = {"status": "FAIL" if ch["failed_rules"] else ch["status"],
+                       "detail": f"{ch['rules']} rules, {ch['violations']} violations"
+                                 + (f" ({', '.join(ch['failed_rules'])})" if ch["failed_rules"] else "")}
     if r.get("speed"):
         s = r["speed"]
         c["rb_speed"] = {"status": "", "detail": f"{s['sim_ms_per_s']} ms simulated per s, {s['mmio_per_s']} MMIO/s"}

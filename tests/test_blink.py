@@ -11,11 +11,13 @@
           the JSONL log must contain the sequence.
 BLINK_PY=<file> tests another blink.py (tools/mutate_blink.py uses it to show that broken copies fail).
   python3 -m unittest -v tests.test_blink        or        python3 -m pytest -v tests/test_blink.py"""
-import importlib.util, io, json, math, os, sys, time, unittest
+import importlib.util, io, json, math, os, sys, tempfile, time, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
+from blink_qemu import card_trace, check_blink_trace  # noqa: E402
+
 BLINK_PY = os.environ.get("BLINK_PY") or os.path.join(ROOT, "guest", "blink.py")
 _spec = importlib.util.spec_from_file_location("blink_under_test", BLINK_PY)
 blink = importlib.util.module_from_spec(_spec)
@@ -291,6 +293,20 @@ class ModelBar:
 
 
 class TestOnCardModel(unittest.TestCase):
+    def test_stuck_led_fails_despite_correct_readback(self):
+        import card_desc as cd
+        clock = FakeClock()
+        card = cd.Model(cd.load(P1X), "target", clock=clock)
+        card.write(0, 0x104, 1)  # BLINK override with period zero holds LED0 on.
+        with tempfile.TemporaryDirectory() as log_dir:
+            with open(os.path.join(log_dir, "card-pcie.jsonl"), "w", encoding="utf-8") as log:
+                log.write('{"src":"card","op":"start","backend":"model","v":"pcie","reg":"target"}\n')
+                card.log = log
+                blink.blink(ModelBar(card), hz=5, count=5, clock=clock, sleep=clock.sleep, verify=True)
+            self.assertEqual(card.led(), 1)
+            with self.assertRaisesRegex(AssertionError, "LED output"):
+                check_blink_trace(self, log_dir, "pcie")
+
     def test_every_profile_and_level(self):
         import card_desc as cd
         # (profile, variant, level, mask of the LED that blink.py drives, LEDs lit regardless)
@@ -318,6 +334,19 @@ class TestOnCardModel(unittest.TestCase):
                 self.assertEqual(sum(1 for r in recs if r["op"] == "rd" and r["reg"] == "LED"), 7, "read-back")
 
 
+class TestBlinkGuestMarkers(unittest.TestCase):
+    def test_success_marker_cannot_hide_a_wrong_digest(self):
+        from blink_qemu import check_blink_markers
+        script, helper, wrong = "a" * 64, "b" * 64, "c" * 64
+        source = f"EMU: BLINK_SOURCE {script} {helper}".encode()
+        check_blink_markers(self, [source, b"EMU: BLINK_OK"], script, helper)
+        for name, first, second in (("blink.py", wrong, helper), ("bar.py", script, wrong)):
+            with self.subTest(file=name):
+                source = f"EMU: BLINK_SOURCE {first} {second}".encode()
+                with self.assertRaisesRegex(AssertionError, "SHA-256"):
+                    check_blink_markers(self, [source, b"EMU: BLINK_OK"], script, helper)
+
+
 # ---------------------------------------------------------------- layer 3: the card.py process
 
 class CmpBar:
@@ -334,27 +363,32 @@ class CmpBar:
 
 
 class TestOnCardProcess(unittest.TestCase):
-    def test_log_has_the_sequence(self):
+    def connect(self, *args):
         import cmproto
         from test_card import Running
-        k = Running("--profile", "pcie")
-        try:
-            c = cmproto.Client(k.cmp_sock, 0xCC00CC00)
-            try:
-                blink.blink(CmpBar(c), hz=20, count=3, verify=True)         # real clock: 0.3 s
-                self.assertEqual(k.state()["led"], 0)
-            finally:
-                c.close()
-            [path] = [os.path.join(k.log, f) for f in os.listdir(k.log) if f.endswith(".jsonl")]
-            with open(path, encoding="utf-8") as f:
-                recs = [json.loads(x) for x in f]
-        finally:
-            k.close()
-        wr = [(r["t"], int(r["v"], 16)) for r in recs
-              if r.get("src") == "guest" and r.get("op") == "wr" and r.get("reg") == "LED"]
-        self.assertEqual([v for _, v in wr], [1, 0] * 3 + [0])
-        self.assertGreaterEqual(wr[-1][0] - wr[0][0], 0.14, "6 half periods of 25 ms = 0.15 s")
-        self.assertEqual(sum(1 for r in recs if r.get("op") == "rd" and r.get("reg") == "LED"), 7)
+        card = Running(*args)
+        self.addCleanup(card.close)
+        client = cmproto.Client(card.cmp_sock, 0xCC00CC00)
+        self.addCleanup(client.close)
+        return card, CmpBar(client)
+
+    def test_log_has_the_sequence(self):
+        card, bar = self.connect("--profile", "pcie")
+        blink.blink(bar, hz=20, count=3, verify=True)  # real clock
+        self.assertEqual(card.state()["led"], 0)
+        led = [r for r in card_trace(card.log) if r.get("reg") == "LED"]
+        self.assertEqual([(r["op"], int(r["v"], 16)) for r in led],
+                         [(op, v) for _, v in expected(3) for op in ("wr", "rd")])
+        self.assertGreaterEqual(led[-2]["t"] - led[0]["t"], 0.14, "6 half periods of 25 ms = 0.15 s")
+
+    def test_blink_led1_preserves_link(self):
+        card, bar = self.connect("--profile", "m2", "--level", "led_only")
+        self.assertEqual(card.state()["led"], 0b01)
+        clock = FakeClock()
+        blink.blink(bar, hz=5, count=5, clock=clock, sleep=clock.sleep, verify=True)
+        self.assertEqual(card.state()["led"], 0b01)
+        self.assertEqual([round(s, 6) for s in clock.sleeps], [0.1] * 10)
+        check_blink_trace(self, card.log, "m2")
 
 
 if __name__ == "__main__":

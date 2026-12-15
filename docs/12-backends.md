@@ -29,9 +29,18 @@ BARs contain).
   **simulated** time (MB/s, MRd→CplD latency) and with the RTL's own config space (in QEMU the guest reads
   card_vfu's copy, which takes the IDs, class and BAR sizes from the RTL).
 - `tools/compare_backends.py --e2e OUT… --rb RB… --md T.md --json T.json` — the table; `make compare` runs it all.
-  A row takes the worst of the lines it matches (FAIL > PASS > N/A). The "e2e verdict" row is `e2e_qemu.sh`'s own
-  verdict (the `e2e: PASS|FAIL` line it appends to `e2e_result.txt`, or `OUT.out` next to the directory); a run
-  without a verdict is FAIL. A `--rb` directory without `result.json` is a FAIL cell. `run_backend.py --out` may be
+  Each `make compare` moves an existing `OUT/cmp/` to `OUT/previous.XXXXXXXX/cmp/` before starting.
+  Use separate output directories for concurrent comparisons. If a run stops before writing its backend
+  label, the directory name identifies the failed column. A completed table can contain failed tests.
+  A failed RTL rule marks both the checker and E2E verdict as FAIL, even if the summary claims
+  zero violations. The table keeps rule details even if the E2E checker summary is missing.
+  When no standalone RTL results exist, the table includes only the selected E2E backends.
+  A row takes the worst of the lines it matches (FAIL > PASS > N/A). The LED row includes Blink,
+  the chaser and LED write checks. The "e2e verdict" row expects one complete `e2e: PASS` or `e2e: FAIL`
+  line, optionally followed by ` — <report path>`. The reader uses `OUT.out` only if `e2e_result.txt`
+  has no verdict line and the capture is strictly newer than the report. An older or equally
+  dated capture may belong to a previous run. Missing, malformed or repeated verdicts fail the run.
+  A `--rb` directory without `result.json` is a FAIL cell. `run_backend.py --out` may be
   relative (it is made absolute before the simulator starts in `rtl/<top>/run`).
 - `tests/log_diff.py --collapse-poll` — model ↔ card_io (the same register map): their e2e logs must be equal.
   The RTL cores have other register maps, so their logs are compared per test in the table, not record by record;
